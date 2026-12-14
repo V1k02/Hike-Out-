@@ -1,0 +1,125 @@
+import { BOATS, type BoatId } from '../config';
+import { audio } from '../core/audio';
+import { formatTime } from '../core/math';
+import type { LevelData, VenueId } from '../levels/types';
+import { VENUES } from '../levels/venues';
+import { h, ICONS, STAR_SVG } from './dom';
+
+const btn = (label: string, icon: string, cls: string, onClick: () => void) => {
+  const b = h('button', { class: `btn ${cls} interactive`, html: `${icon ? `<span style="width:20px;height:20px;display:inline-flex">${icon}</span>` : ''}<span>${label}</span>` });
+  b.addEventListener('click', () => { audio.click(); onClick(); });
+  return b;
+};
+
+const fmtKeys = (s: string) =>
+  s.replace(/\b(A|D|W|S|SPACE|R|ESC)\b(?![a-z])/g, '<kbd>$1</kbd>').replace(/([←→↑↓])/g, '<kbd>$1</kbd>');
+
+export function introOverlay(level: LevelData, boat: BoatId, isTouch: boolean, onGo: () => void): HTMLDivElement {
+  const v = VENUES[level.venue];
+  const idx = Number(level.id.split('-')[1]);
+  let tips = level.tips ?? [];
+  if (isTouch) {
+    tips = tips.map((t) =>
+      t.replace('Steer with A / D (or ← →). Drag on the left side on touch screens.', 'Steer by dragging left/right anywhere on the left side of the screen.')
+        .replace('Trim with W / S (or ↑ ↓)', 'Trim with the slider on the right')
+        .replace('Hold SPACE to HIKE OUT', 'Hold the HIKE button to hike out')
+        .replace(' (S / ↓)', ''),
+    );
+  }
+  const list = h('ul', {}, ...tips.map((t) => h('li', { html: fmtKeys(t) })));
+  const meta = h('div', { class: 'meta' },
+    h('span', { class: 'chip' }, `⛵ ${BOATS[boat].name}`),
+    h('span', { class: 'chip' }, level.rivals ? `🏁 Beat ${level.rivals} rivals` : `⏱ Par ${formatTime(level.par)}`),
+    h('span', { class: 'chip' }, `◎ ${level.marks.length} mark${level.marks.length > 1 ? 's' : ''}`),
+  );
+  const go = btn(isTouch ? 'Tap to start' : 'Ready  (Space)', ICONS.play, '', onGo);
+  const panel = h('div', { class: 'panel intro' },
+    h('div', { class: 'venue' }, `${v.name} · ${idx}/5`),
+    h('h2', {}, level.name),
+    h('div', { class: 'sub' }, level.blurb ?? ''),
+    tips.length ? list : null,
+    meta,
+    h('div', { class: 'row' }, go),
+  );
+  return h('div', { class: 'overlay clear' }, panel);
+}
+
+export function pauseOverlay(o: { onResume: () => void; onRestart: () => void; onMap: () => void; onMute: () => void; muted: boolean; isTouch: boolean }) {
+  const mute = btn(o.muted ? 'Sound off' : 'Sound on', o.muted ? ICONS.mute : ICONS.sound, 'secondary small', () => {
+    o.onMute();
+    const m = audio.muted;
+    mute.innerHTML = `<span style="width:20px;height:20px;display:inline-flex">${m ? ICONS.mute : ICONS.sound}</span><span>${m ? 'Sound off' : 'Sound on'}</span>`;
+  });
+  const keys = o.isTouch ? '' : `<div class="sub" style="margin-top:16px;font-size:13px;line-height:1.7">
+    <kbd>A</kbd><kbd>D</kbd> steer · <kbd>W</kbd><kbd>S</kbd> trim · <kbd>Space</kbd> hike · <kbd>R</kbd> restart · <kbd>Esc</kbd> pause</div>`;
+  const panel = h('div', { class: 'panel' },
+    h('h2', {}, 'Paused'),
+    h('div', { class: 'row' }, btn('Resume', ICONS.play, '', o.onResume)),
+    h('div', { class: 'row' }, btn('Restart', ICONS.retry, 'secondary small', o.onRestart), btn('Chart', ICONS.map, 'secondary small', o.onMap), mute),
+    h('div', { html: keys }),
+  );
+  return h('div', { class: 'overlay' }, panel);
+}
+
+export interface ResultInfo {
+  level: LevelData;
+  time: number;
+  best: number;
+  newBest: boolean;
+  flags: [boolean, boolean, boolean];
+  labels: [string, string, string];
+  place: number;
+  fleet: number;
+  newBoats: BoatId[];
+  newVenues: VenueId[];
+  hasNext: boolean;
+  onRetry: () => void;
+  onMap: () => void;
+  onNext: () => void;
+}
+
+export function resultsOverlay(r: ResultInfo): HTMLDivElement {
+  const slots = r.flags.map((got, i) =>
+    h('div', { class: `starslot ${got ? 'pending' : ''}` },
+      h('div', { class: 's', html: `${STAR_SVG(false, 64)}<div class="on">${STAR_SVG(true, 64)}</div>` }),
+      h('div', { class: 'why' }, r.labels[i]),
+    ),
+  );
+  const unlocks: HTMLElement[] = [];
+  for (const b of r.newBoats) unlocks.push(h('div', { class: 'unlock' }, `🎉 New boat unlocked: ${BOATS[b].name}!`));
+  for (const v of r.newVenues) unlocks.push(h('div', { class: 'unlock' }, `🗺️ New venue unlocked: ${VENUES[v].name}!`));
+  const title = r.fleet > 1 ? (r.place === 1 ? 'Victory!' : `${r.place}${r.place === 2 ? 'nd' : r.place === 3 ? 'rd' : 'th'} place`) : 'Finished!';
+  const next = btn('Next', ICONS.next, '', r.onNext);
+  if (!r.hasNext) next.style.display = 'none';
+  const panel = h('div', { class: 'panel results' },
+    h('div', { class: 'sub', style: 'margin:0' }, r.level.name),
+    h('h2', {}, title),
+    h('div', { class: 'time' }, formatTime(r.time)),
+    h('div', { class: `best ${r.newBest ? 'new' : ''}` }, r.newBest ? '★ New best time!' : `Best ${formatTime(r.best)}`),
+    h('div', { class: 'stars' }, ...slots),
+    ...unlocks,
+    h('div', { class: 'row' }, btn('Retry', ICONS.retry, 'secondary small', r.onRetry), btn('Chart', ICONS.map, 'secondary small', r.onMap), next),
+  );
+  // animate stars in, one by one
+  let k = 0;
+  r.flags.forEach((got, i) => {
+    if (!got) return;
+    const delay = 450 + k * 420;
+    k++;
+    setTimeout(() => {
+      slots[i].classList.add('got');
+      audio.star(i);
+      const s = slots[i].querySelector('.s') as HTMLElement;
+      for (let j = 0; j < 10; j++) {
+        const a = (j / 10) * Math.PI * 2;
+        const sp = h('div', { class: 'spark' });
+        sp.style.setProperty('--dx', `${Math.cos(a) * 46}px`);
+        sp.style.setProperty('--dy', `${Math.sin(a) * 46}px`);
+        if (j % 2) sp.style.background = '#ff7a45';
+        s.append(sp);
+        setTimeout(() => sp.remove(), 800);
+      }
+    }, delay);
+  });
+  return h('div', { class: 'overlay' }, panel);
+}

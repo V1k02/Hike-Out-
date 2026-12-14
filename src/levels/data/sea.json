@@ -1,0 +1,528 @@
+{
+ "venue": "sea",
+ "levels": [
+  {
+   "id": "sea-1",
+   "venue": "sea",
+   "seed": 3017,
+   "par": 41,
+   "name": "Swell",
+   "blurb": "Surf the waves downwind.",
+   "bounds": [
+    -1300,
+    -1100,
+    2800,
+    1900
+   ],
+   "wind": {
+    "from": 30,
+    "speed": 1.1,
+    "gusts": {
+     "strength": 0.55,
+     "interval": 7
+    }
+   },
+   "waves": 0.9,
+   "land": [
+    {
+     "pts": [
+      -919,
+      -574,
+      -986,
+      -616,
+      -995,
+      -715,
+      -940,
+      -775,
+      -884,
+      -802,
+      -824,
+      -775,
+      -816,
+      -687,
+      -853,
+      -612
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      1096,
+      455,
+      1083,
+      401,
+      1117,
+      341,
+      1178,
+      337,
+      1220,
+      367,
+      1219,
+      437,
+      1150,
+      492
+     ],
+     "kind": "rock",
+     "trees": 1
+    }
+   ],
+   "start": {
+    "a": [
+     -150,
+     -300
+    ],
+    "b": [
+     -150,
+     260
+    ]
+   },
+   "marks": [
+    {
+     "x": 850,
+     "y": 200,
+     "round": "port"
+    },
+    {
+     "x": 400,
+     "y": -700,
+     "round": "port"
+    }
+   ],
+   "boat": {
+    "x": -260,
+    "y": 0,
+    "heading": 120
+   },
+   "laylines": false,
+   "tips": [
+    "Swell rolls downwind. Sailing downwind on a wave face gives you a surf boost."
+   ]
+  },
+  {
+   "id": "sea-2",
+   "venue": "sea",
+   "seed": 3034,
+   "par": 50,
+   "name": "Gust Lines",
+   "blurb": "Strong, frequent gusts. Ease, hike, survive.",
+   "bounds": [
+    -1100,
+    -1500,
+    2200,
+    2100
+   ],
+   "wind": {
+    "from": 0,
+    "speed": 1.1,
+    "shiftAmp": 6,
+    "shiftPeriod": 40,
+    "gusts": {
+     "strength": 0.72,
+     "interval": 4.5
+    }
+   },
+   "waves": 0.7,
+   "land": [
+    {
+     "pts": [
+      -882,
+      -1043,
+      -910,
+      -1104,
+      -858,
+      -1176,
+      -778,
+      -1185,
+      -744,
+      -1130,
+      -761,
+      -1064,
+      -824,
+      -1007
+     ],
+     "kind": "rock",
+     "trees": 1
+    }
+   ],
+   "start": {
+    "a": [
+     250,
+     0
+    ],
+    "b": [
+     -250,
+     0
+    ]
+   },
+   "marks": [
+    {
+     "x": 0,
+     "y": -1100,
+     "round": "port"
+    },
+    {
+     "x": 0,
+     "y": -200,
+     "round": "port"
+    }
+   ],
+   "boat": {
+    "x": -40,
+    "y": 110,
+    "heading": 310
+   },
+   "laylines": false
+  },
+  {
+   "id": "sea-3",
+   "venue": "sea",
+   "seed": 3051,
+   "par": 77,
+   "name": "Rocky Passage",
+   "blurb": "Weave through the skerries.",
+   "bounds": [
+    -1300,
+    -1600,
+    2700,
+    2200
+   ],
+   "wind": {
+    "from": 350,
+    "speed": 1.1,
+    "shiftAmp": 8,
+    "shiftPeriod": 36,
+    "gusts": {
+     "strength": 0.62,
+     "interval": 6
+    }
+   },
+   "waves": 0.9,
+   "land": [
+    {
+     "pts": [
+      -311,
+      -638,
+      -315,
+      -718,
+      -254,
+      -796,
+      -162,
+      -791,
+      -95,
+      -759,
+      -55,
+      -677,
+      -140,
+      -592,
+      -242,
+      -598
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      361,
+      -965,
+      351,
+      -1042,
+      386,
+      -1117,
+      462,
+      -1148,
+      524,
+      -1120,
+      565,
+      -1059,
+      508,
+      -989,
+      439,
+      -959
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      652,
+      -287,
+      622,
+      -338,
+      657,
+      -408,
+      726,
+      -437,
+      768,
+      -393,
+      757,
+      -328,
+      709,
+      -278
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      -830,
+      -1050,
+      -929,
+      -1069,
+      -970,
+      -1184,
+      -957,
+      -1303,
+      -866,
+      -1318,
+      -781,
+      -1314,
+      -743,
+      -1214,
+      -748,
+      -1102
+     ],
+     "kind": "rock",
+     "trees": 1
+    }
+   ],
+   "start": {
+    "a": [
+     260,
+     220
+    ],
+    "b": [
+     -260,
+     220
+    ]
+   },
+   "marks": [
+    {
+     "x": -560,
+     "y": -900,
+     "round": "starboard"
+    },
+    {
+     "x": 980,
+     "y": -880,
+     "round": "starboard"
+    },
+    {
+     "x": 260,
+     "y": -300,
+     "round": "starboard"
+    }
+   ],
+   "boat": {
+    "x": 0,
+    "y": 330,
+    "heading": 300
+   },
+   "laylines": false
+  },
+  {
+   "id": "sea-4",
+   "venue": "sea",
+   "seed": 3068,
+   "par": 75,
+   "name": "Long Reach",
+   "blurb": "Big triangle, big waves.",
+   "bounds": [
+    -1400,
+    -1500,
+    2900,
+    2100
+   ],
+   "wind": {
+    "from": 20,
+    "speed": 1.15,
+    "shiftAmp": 8,
+    "shiftPeriod": 40,
+    "gusts": {
+     "strength": 0.7,
+     "interval": 5.5
+    }
+   },
+   "waves": 1.1,
+   "land": [
+    {
+     "pts": [
+      -1063,
+      -290,
+      -1152,
+      -334,
+      -1099,
+      -457,
+      -1016,
+      -526,
+      -913,
+      -552,
+      -874,
+      -454,
+      -912,
+      -350,
+      -983,
+      -268
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      1125,
+      -1040,
+      1039,
+      -1056,
+      1007,
+      -1155,
+      1053,
+      -1220,
+      1117,
+      -1263,
+      1193,
+      -1200,
+      1193,
+      -1093
+     ],
+     "kind": "rock",
+     "trees": 1
+    }
+   ],
+   "start": {
+    "a": [
+     260,
+     150
+    ],
+    "b": [
+     -260,
+     150
+    ]
+   },
+   "marks": [
+    {
+     "x": -120,
+     "y": -1150,
+     "round": "port"
+    },
+    {
+     "x": 950,
+     "y": -450,
+     "round": "port"
+    },
+    {
+     "x": -100,
+     "y": -150,
+     "round": "port"
+    }
+   ],
+   "boat": {
+    "x": -40,
+    "y": 260,
+    "heading": 70
+   },
+   "laylines": false
+  },
+  {
+   "id": "sea-5",
+   "venue": "sea",
+   "seed": 3085,
+   "par": 93,
+   "name": "Offshore",
+   "blurb": "Two laps in a building sea.",
+   "bounds": [
+    -1100,
+    -1600,
+    2200,
+    2200
+   ],
+   "wind": {
+    "from": 0,
+    "speed": 1.15,
+    "shiftAmp": 9,
+    "shiftPeriod": 34,
+    "gusts": {
+     "strength": 0.78,
+     "interval": 5
+    }
+   },
+   "waves": 1.2,
+   "land": [
+    {
+     "pts": [
+      -661,
+      -446,
+      -732,
+      -401,
+      -823,
+      -406,
+      -879,
+      -473,
+      -896,
+      -552,
+      -829,
+      -601,
+      -732,
+      -606,
+      -687,
+      -526
+     ],
+     "kind": "rock",
+     "trees": 1
+    },
+    {
+     "pts": [
+      704,
+      -1167,
+      666,
+      -1232,
+      698,
+      -1323,
+      785,
+      -1358,
+      844,
+      -1309,
+      841,
+      -1224,
+      779,
+      -1155
+     ],
+     "kind": "rock",
+     "trees": 1
+    }
+   ],
+   "start": {
+    "a": [
+     250,
+     0
+    ],
+    "b": [
+     -250,
+     0
+    ]
+   },
+   "marks": [
+    {
+     "x": 0,
+     "y": -1100,
+     "round": "port"
+    },
+    {
+     "x": 40,
+     "y": -200,
+     "round": "port"
+    },
+    {
+     "x": 0,
+     "y": -1100,
+     "round": "port"
+    }
+   ],
+   "boat": {
+    "x": -40,
+    "y": 110,
+    "heading": 310
+   },
+   "laylines": false
+  }
+ ]
+}

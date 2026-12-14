@@ -1,0 +1,326 @@
+import { CAPSIZE, PHYSICS, type BoatId } from '../config';
+import { audio } from '../core/audio';
+import { DEG } from '../core/math';
+import { save } from '../core/save';
+import { AIController } from '../game/ai';
+import { World } from '../game/world';
+import { nextLevel } from '../levels';
+import type { LevelData } from '../levels/types';
+import { optimalSheet } from '../physics/boat';
+import { h, uiRoot } from '../ui/dom';
+import { Hud } from '../ui/hud';
+import { introOverlay, pauseOverlay, resultsOverlay } from '../ui/screens';
+import { TouchControls } from '../ui/touch';
+import type { Ctx, Scene } from './scene';
+
+type State = 'intro' | 'race' | 'paused' | 'finishing' | 'results';
+
+const KN = 26; // world units/s per knot (display only)
+
+export class GameScene implements Scene {
+  private ctx: Ctx;
+  private level: LevelData;
+  private boatId: BoatId;
+  private world!: World;
+  private hud!: Hud;
+  private touch: TouchControls | null = null;
+  private root!: HTMLDivElement;
+  private overlay: HTMLElement | null = null;
+  private state: State = 'intro';
+  private finishT = 0;
+  private coachCd = new Map<string, number>();
+  private ironsT = 0;
+  private luffT = 0;
+  private tightT = 0;
+  private gustWarned = false;
+  private lastGo = 0;
+  private coach: boolean;
+
+  constructor(ctx: Ctx, level: LevelData) {
+    this.ctx = ctx;
+    this.level = level;
+    this.boatId = save.data.boat;
+    this.coach = level.venue === 'lake' || level.id.endsWith('-1');
+  }
+
+  enter() {
+    const { app, input } = this.ctx;
+    this.world = new World(app, this.level, this.boatId, { countdown: true });
+    this.world.race.hold = true;
+    this.world.onThunder = (d, p) => audio.thunder(d, p);
+    app.stage.addChild(this.world.root);
+
+    this.root = h('div', { class: 'game-ui' });
+    this.root.style.cssText = 'position:absolute;inset:0';
+    this.hud = new Hud({
+      onPause: () => this.pause(),
+      onMute: () => this.toggleMute(),
+      muted: audio.muted,
+      total: this.level.marks.length,
+      rivals: this.level.rivals ?? 0,
+    });
+    this.root.append(this.hud.el);
+    if (input.isTouch) {
+      document.body.classList.add('is-touch');
+      this.touch = new TouchControls(input);
+      this.root.append(this.touch.el);
+    }
+    uiRoot().append(this.root);
+    input.enabled = true;
+    this.showIntro();
+  }
+
+  private showIntro() {
+    this.state = 'intro';
+    this.setOverlay(introOverlay(this.level, this.boatId, this.ctx.input.isTouch, () => this.startCountdown()));
+    if (this.ctx.input.isTouch) this.overlay!.addEventListener('click', () => this.startCountdown());
+  }
+
+  private startCountdown() {
+    if (this.state !== 'intro') return;
+    audio.unlock();
+    this.setOverlay(null);
+    this.state = 'race';
+    this.world.race.hold = false;
+    // Debug: ?autopilot lets the AI sail the player's boat.
+    if (new URLSearchParams(location.search).has('autopilot')) {
+      const p = this.world.race.player!;
+      p.ai = new AIController(p.boat, p.tracker, 1, 7);
+    }
+  }
+
+  private setOverlay(el: HTMLElement | null) {
+    this.overlay?.remove();
+    this.overlay = el;
+    if (el) this.root.append(el);
+  }
+
+  private toggleMute() {
+    audio.unlock();
+    audio.setMuted(!audio.muted);
+    save.set('muted', audio.muted);
+    this.hud.setMuted(audio.muted);
+  }
+
+  private pause() {
+    if (this.state !== 'race') return;
+    this.state = 'paused';
+    this.world.paused = true;
+    this.setOverlay(pauseOverlay({
+      onResume: () => this.resume(),
+      onRestart: () => this.ctx.toGame(this.level.id),
+      onMap: () => this.ctx.toMap(this.level.id),
+      onMute: () => this.toggleMute(),
+      muted: audio.muted,
+      isTouch: this.ctx.input.isTouch,
+    }));
+  }
+
+  private resume() {
+    this.state = 'race';
+    this.world.paused = false;
+    this.setOverlay(null);
+  }
+
+  private hint(key: string, html: string, secs = 4, cooldown = 14) {
+    const t = this.world.time;
+    if ((this.coachCd.get(key) ?? -999) > t) return;
+    this.coachCd.set(key, t + cooldown);
+    this.hud.showCoach(html, secs);
+  }
+
+  update(dt: number) {
+    const { input } = this.ctx;
+    // keys
+    if (input.hit('escape', 'p')) {
+      if (this.state === 'race') this.pause();
+      else if (this.state === 'paused') this.resume();
+    }
+    if (input.hit('r') && (this.state === 'race' || this.state === 'paused' || this.state === 'results')) {
+      this.ctx.toGame(this.level.id);
+      return;
+    }
+    if (input.hit('m')) this.toggleMute();
+    if (this.state === 'intro' && input.hit(' ', 'enter')) this.startCountdown();
+    if (this.state === 'results' && input.hit('enter')) {
+      const nx = nextLevel(this.level.id);
+      if (nx && save.levelUnlocked(nx.id)) this.ctx.toGame(nx.id);
+      else this.ctx.toMap(this.level.id);
+    }
+
+    const race = this.world.race;
+    const player = race.player!;
+    const b = player.boat;
+    const bi = this.state === 'race' && race.phase !== 'done' ? input.boatInput() : { steer: 0, trim: 0, sheetAbs: null, hike: false };
+    if (this.state === 'finishing' || this.state === 'results') { bi.sheetAbs = 0.9; }
+    const events = this.world.update(dt, bi);
+
+    for (const ev of events) {
+      if (ev.kind === 'tick') { this.hud.showCount(String(ev.n)); audio.tick(ev.n); }
+      else if (ev.kind === 'go') { this.hud.showCount('GO!'); audio.horn(); this.lastGo = this.world.time; }
+      else if (ev.kind === 'course') {
+        if (ev.who !== player) continue;
+        const e = ev.ev;
+        if (e.type === 'start') { this.hud.toast('Started!', 'good'); audio.chime(); }
+        else if (e.type === 'round') {
+          const left = race.course.marks.length - e.index - 1;
+          this.hud.toast(left > 0 ? `Mark ${e.index + 1} ✓` : 'Last mark ✓ — to the finish!', 'good');
+          audio.chime();
+        } else if (e.type === 'wrongWay') {
+          const m = race.course.marks[e.index];
+          this.hint('wrong', `Wrong side! Go around keeping the buoy on your <b>${m.round === 'port' ? 'LEFT' : 'RIGHT'}</b>.`, 4, 6);
+          audio.warn();
+        } else if (e.type === 'finish') {
+          audio.fanfare();
+          this.state = 'finishing';
+          this.finishT = 0;
+          input.enabled = false;
+        }
+      } else if (ev.kind === 'boat') {
+        const mine = ev.who === player;
+        const e = ev.ev;
+        if (!mine) {
+          if (e.type === 'capsize' && Math.hypot(ev.who.boat.x - b.x, ev.who.boat.y - b.y) < 500) this.hud.toast(`${ev.who.name} capsized!`);
+          continue;
+        }
+        switch (e.type) {
+          case 'tack': audio.tack(); break;
+          case 'boomCross': audio.sailSnap(e.power ?? 0.4); break;
+          case 'gybe':
+            audio.sailSnap(0.6 + (e.power ?? 0));
+            if ((e.power ?? 0) > 0.25) this.hud.toast('Crash gybe!', 'bad', 1200);
+            break;
+          case 'capsize':
+            audio.splash(true);
+            this.hud.toast(`Capsized! +${CAPSIZE.timePenalty}s`, 'bad', 2600);
+            this.hint('capsize', 'Too much heel! In gusts, <b>hike out</b> and <b>ease the sheet</b> before you tip.', 5, 20);
+            break;
+          case 'righted': audio.splash(false); break;
+          case 'hitMark': audio.bump(); if ((e.power ?? 0) >= 0) this.hud.toast('Touched a mark!', 'bad'); break;
+          case 'hitLand': audio.bump(); this.hud.toast('Ran aground!', 'bad'); break;
+          case 'hitBoat': audio.bump(); break;
+        }
+      }
+    }
+
+    // coaching & warnings
+    if (this.state === 'race' && race.phase === 'racing' && !b.capsized) {
+      const inIrons = b.atwa < b.noGo && b.speed < 30;
+      this.ironsT = inIrons ? this.ironsT + dt : 0;
+      if (this.ironsT > 1.6) this.hint('irons', "You're <b>in irons</b> (pointing into the wind). Steer away from the wind to fill the sail.", 4, 10);
+      this.luffT = b.luff > 0.55 && b.atwa > b.noGo + 5 * DEG ? this.luffT + dt : 0;
+      if (this.coach && this.luffT > 2.2) this.hint('luff', 'The sail is flapping — <b>sheet in</b> (<kbd>W</kbd> / slider up) until the telltales stream.', 4, 16);
+      this.tightT = b.tight > 0.55 ? this.tightT + dt : 0;
+      if (this.coach && this.tightT > 2.2) this.hint('tight', 'Sail is over-sheeted — <b>ease out</b> (<kbd>S</kbd>) for more speed.', 4, 16);
+      if (b.heel > 0.82) this.hint('heel', 'Heeling hard! Hold <kbd>Space</kbd> to <b>hike</b> or <b>ease the sheet</b>.', 3, 12);
+      if (b.gust > 0.35 && !this.gustWarned) { this.gustWarned = true; this.hud.toast('Gust!', '', 1200); }
+      if (b.gust < 0.1) this.gustWarned = false;
+      if (!player.tracker.started && this.world.time - this.lastGo > 8 && this.lastGo > 0) this.hint('start', 'Cross the <b>start line</b> (dashed line) to begin.', 4, 12);
+    }
+
+    // finishing → results
+    if (this.state === 'finishing') {
+      this.finishT += dt;
+      if (this.finishT > 1.6) this.showResults();
+    }
+
+    // HUD
+    const w = race.env.wind.sample(b.x, b.y);
+    const atwaDeg = b.atwa / DEG;
+    const opt = optimalSheet(atwaDeg);
+    const win = (b.cfg.trimWidth * 0.75) / (PHYSICS.boomMax - PHYSICS.boomMin);
+    const tr = player.tracker;
+    this.hud.update({
+      time: tr.finished ? tr.finishTime - tr.penalty : race.time,
+      penalty: tr.penalty,
+      next: tr.next,
+      total: tr.total,
+      started: tr.started,
+      onFinish: tr.onFinishLeg,
+      place: player.place,
+      fleet: race.entrants.length,
+      speedKn: b.speed / KN,
+      heel: b.visHeel,
+      windFrom: w.from,
+      windKn: w.speed * 12,
+      gust: w.gust,
+      heading: b.heading,
+      noGo: b.noGo,
+      sheet: b.sheet,
+      sheetOpt: opt,
+      sheetWin: win,
+      luff: b.luff,
+      tight: b.tight,
+      stamina: b.stamina,
+      hiking: b.hiking,
+    }, dt);
+    this.touch?.update(b.sheet, opt, win);
+
+    // off-screen target arrow
+    const tgt = tr.target();
+    const sp = this.world.toScreen(tgt.x, tgt.y);
+    const W = this.ctx.app.screen.width, H = this.ctx.app.screen.height;
+    const m = 56;
+    const off = sp.x < m || sp.y < m + 40 || sp.x > W - m || sp.y > H - m - 90;
+    if (off && !tr.finished && this.state !== 'intro') {
+      const cx = W / 2, cy = H / 2;
+      const dx = sp.x - cx, dy = sp.y - cy;
+      const s = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), (H / 2 - m - 70) / Math.abs(dy || 1e-6));
+      this.hud.setOffscreen(cx + dx * s, cy + dy * s, Math.atan2(dy, dx) + Math.PI / 2, Math.hypot(tgt.x - b.x, tgt.y - b.y), true, tr.onFinishLeg);
+    } else this.hud.setOffscreen(0, 0, 0, 0, false, false);
+
+    // audio beds
+    audio.ambience({
+      wind: w.speed,
+      gust: w.gust,
+      speed: Math.min(1.3, b.speed / b.cfg.maxSpeed),
+      luff: b.capsized ? 0 : b.luff * Math.min(1, w.speed),
+      rain: this.world.venue.rain,
+      on: this.state !== 'paused',
+    });
+  }
+
+  private showResults() {
+    this.state = 'results';
+    const race = this.world.race;
+    const p = race.player!;
+    const tr = p.tracker;
+    const time = tr.finishTime;
+    const rivals = this.level.rivals ?? 0;
+    const flags: [boolean, boolean, boolean] = [
+      rivals ? p.place === 1 : time <= this.level.par,
+      tr.capsizes === 0,
+      tr.markHits === 0,
+    ];
+    const labels: [string, string, string] = [
+      rivals ? 'Win the race' : `Under ${Math.floor(this.level.par / 60)}:${String(Math.floor(this.level.par % 60)).padStart(2, '0')}`,
+      'No capsize',
+      'Clean roundings',
+    ];
+    const res = save.record(this.level.id, flags, time);
+    const nx = nextLevel(this.level.id);
+    this.setOverlay(resultsOverlay({
+      level: this.level, time, best: res.rec.best, newBest: res.newBest && !!res.prevStars,
+      flags, labels, place: p.place, fleet: race.entrants.length,
+      newBoats: res.newBoats, newVenues: res.newVenues,
+      hasNext: !!nx && save.levelUnlocked(nx.id),
+      onRetry: () => this.ctx.toGame(this.level.id),
+      onMap: () => this.ctx.toMap(this.level.id),
+      onNext: () => nx && this.ctx.toGame(nx.id),
+    }));
+  }
+
+  resize(w: number, h: number) {
+    this.world.resize(w, h);
+  }
+
+  exit() {
+    this.world.root.removeFromParent();
+    this.world.destroy();
+    this.root.remove();
+    this.touch?.reset();
+    document.body.classList.remove('is-touch');
+    audio.ambience({ wind: 0, gust: 0, speed: 0, luff: 0, rain: 0, on: false });
+    this.ctx.input.enabled = true;
+  }
+}
