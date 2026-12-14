@@ -82,3 +82,10 @@ scripts/
 - `?fps` show an FPS / frame-time overlay
 
 The renderer lowers its resolution automatically if the frame rate stays below 50.
+
+## Hosting on GitHub Pages
+
+`.github/workflows/pages.yml` builds the game and publishes `dist/` on every push to
+`main` (or when run by hand from the Actions tab). One-time setup: repository
+**Settings → Pages → Build and deployment → Source: GitHub Actions**. The game is then
+served at `https://<user>.github.io/<repo>/`.
