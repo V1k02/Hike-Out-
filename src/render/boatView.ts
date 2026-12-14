@@ -148,6 +148,15 @@ export class BoatView {
       g.poly(this.poly(f, this.hull.map((v, i) => (i % 2 === 0 ? v * 0.97 : v * 0.97)))).stroke({ width: 1.5, color: cfg.colors.accent, alpha: 0.9 });
     }
 
+    // capsized: show the hull's underside rolling up
+    if (ah > 1.05) {
+      const k = Math.min(1, (ah - 1.05) / 0.4);
+      g.poly(this.poly(f, this.hull.map((v, i) => (i % 2 === 0 ? v * 0.95 - hs * hb * 0.25 : v * 0.97)))).fill({ color: shade(cfg.colors.hull, 0.72), alpha: 0.85 * k });
+      const [cbx, cby] = this.P(f, -hs * hb * 0.2, -L * 0.05);
+      const [cex, cey] = this.P(f, -hs * hb * 0.2, -L * 0.3);
+      g.moveTo(cbx, cby).lineTo(cex, cey).stroke({ width: 3, color: 0x2b2f3a, alpha: k, cap: 'round' });
+    }
+
     // ---- rudder & tiller --------------------------------------------------------
     const rudA = -b.rudder * 0.55;
     const [rx0, ry0] = this.P(f, 0, -L * 0.5);
@@ -161,7 +170,15 @@ export class BoatView {
     const windSide = -b.boomSide; // sailor sits to windward
     const hikeOut = b.hiking;
     const crew = cfg.id === 'i420' ? 2 : 1;
-    for (let c = 0; c < crew; c++) {
+    for (let c = 0; c < crew && b.capsized && ah > 1.2; c++) {
+      // sailors swimming beside the upturned hull
+      const [px, py] = this.P(f, -hs * (hb * 1.6 + c * 8), -L * 0.1 + c * 10);
+      const bob2 = Math.sin(time * 4 + c) * 1.2;
+      g.circle(px, py + bob2, 7).stroke({ width: 1.5, color: 0xffffff, alpha: 0.5 });
+      g.circle(px, py + bob2, 4.5).fill({ color: c === 0 ? cfg.colors.accent : 0xffc94d });
+      g.circle(px, py + bob2 - 1.5, 3.4).fill({ color: SKIN });
+    }
+    for (let c = 0; c < crew && !(b.capsized && ah > 1.2); c++) {
       const v = c === 0 ? -L * 0.22 : -L * 0.02;
       const out = c === 0 ? hb * (0.55 + hikeOut * 0.55) : hb * (0.7 + hikeOut * 1.25);
       const [px, py] = this.P(f, windSide * out, v);

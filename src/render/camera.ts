@@ -16,7 +16,10 @@ export class Camera {
   zoomMul = 1;
 
   resize(w: number, h: number) {
-    this.baseZoom = clamp(Math.min(w, h) / CAMERA.viewSize, CAMERA.minZoom, CAMERA.maxZoom);
+    const m = Math.min(w, h);
+    // small phone screens get a closer view so the boat stays readable
+    const view = m < 600 ? CAMERA.viewSize * 0.8 : CAMERA.viewSize;
+    this.baseZoom = clamp(m / view, CAMERA.minZoom, CAMERA.maxZoom);
   }
 
   snap(x: number, y: number) {

@@ -18,6 +18,10 @@ const NODES: Record<VenueId, [number, number][]> = {
 const LABELS: Record<VenueId, [number, number]> = {
   lake: [200, 82], estuary: [430, 400], sea: [754, 62], cape: [800, 376],
 };
+/** Label positions in portrait VIEW coordinates (chart rotated 90°). */
+const LABELS_PORTRAIT: Record<VenueId, [number, number]> = {
+  lake: [240, 96], estuary: [128, 470], sea: [470, 600], cape: [340, 790],
+};
 
 const MAINLAND = [-40, -40, 600, -40, 586, 50, 622, 118, 592, 190, 616, 262, 582, 330, 604, 392, 646, 432, 704, 458, 764, 486, 830, 478, 902, 462, 942, 488, 888, 530, 808, 560, 760, 604, 700, 660, -40, 660];
 const ISLANDS = [
@@ -96,6 +100,7 @@ export class Chart {
   <defs>
     <pattern id="paper" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#e3eef0"/><circle cx="1" cy="1" r="0.5" fill="#d5e5e9"/></pattern>
     <pattern id="landtex" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f1e4bd"/><line x1="0" y1="0" x2="0" y2="8" stroke="#e6d5a6" stroke-width="1.4"/></pattern>
+    <clipPath id="frame"><rect x="0" y="0" width="${vw}" height="${vh}" rx="6"/></clipPath>
     <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#0b3a55" flood-opacity="0.25"/></filter>
   </defs>
   <style>
@@ -106,7 +111,7 @@ export class Chart {
   </style>
   <rect x="-12" y="-12" width="${vw + 24}" height="${vh + 24}" fill="#d8cfb4"/>
   <rect x="0" y="0" width="${vw}" height="${vh}" fill="url(#paper)" rx="6"/>
-  <g transform="${artT}">
+  <g clip-path="url(#frame)"><g transform="${artT}">
     <g stroke="#9cc3cf" stroke-width="1.2" fill="none" stroke-dasharray="2 5" opacity="0.8">
       <path d="${pathOf(MAINLAND)}" transform="translate(26,10)"/>
       <path d="${pathOf(MAINLAND)}" transform="translate(56,22)"/>
@@ -125,7 +130,7 @@ export class Chart {
     </g>
     <g stroke="#b49a63" stroke-width="1.2" fill="none" opacity="0.6">${[[110, 520], [240, 300], [400, 560]].map(([x, y]) => `<path d="M${x} ${y} l10 -14 l10 14 M${x + 14} ${y} l8 -10 l8 10"/>`).join('')}</g>
     <g transform="translate(905,440)"><rect x="-4" y="-22" width="8" height="22" fill="#fff" stroke="#7a6a48" stroke-width="1.5"/><rect x="-4" y="-16" width="8" height="5" fill="#ff6b3d"/><circle cy="-25" r="5" fill="#ffd23f" opacity="0.9"/></g>
-  </g>
+  </g></g>
   <g stroke="#b8cdd4" stroke-width="0.6" opacity="0.6">${this.portrait ? '' : grid}</g>
   ${soundings}
   <path d="${routeD}" fill="none" stroke="#ff7a45" stroke-width="2.4" stroke-dasharray="1 7" stroke-linecap="round" opacity="0.8"/>
@@ -146,7 +151,7 @@ export class Chart {
     for (const v of VENUE_ORDER) {
       const venue = VENUES[v];
       const unlocked = save.venueUnlocked(v);
-      const [lx, ly] = this.P(...LABELS[v]);
+      const [lx, ly] = this.portrait ? LABELS_PORTRAIT[v] : this.P(...LABELS[v]);
       const stars = save.venueStars(v);
       markup += `<g filter="url(#soft)"><rect x="${lx - 92}" y="${ly - 22}" width="184" height="44" rx="14" fill="#fffaf0" opacity="0.92"/></g>
         <text x="${lx}" y="${ly - 2}" class="lbl">${unlocked ? '' : '🔒 '}${venue.name}</text>

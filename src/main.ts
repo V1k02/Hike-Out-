@@ -72,18 +72,21 @@ async function boot() {
   app.renderer.on('resize', (w: number, hh: number) => scene?.resize(w, hh));
 
   // Frame loop + adaptive resolution (drops render resolution if frames are slow).
-  let acc = 0, frames = 0, slowWindows = 0;
+  let acc = 0, frames = 0, slowWindows = 0, cpu = 0;
   const fpsEl = new URLSearchParams(location.search).has('fps') ? h('div', { class: 'fps' }) : null;
   if (fpsEl) uiRoot().append(fpsEl);
   app.ticker.add((t) => {
     const dt = Math.min(0.1, t.deltaMS / 1000);
+    const c0 = performance.now();
     scene?.update(dt);
+    cpu += performance.now() - c0;
     input.endFrame();
     acc += t.deltaMS;
     frames++;
     if (acc > 2000) {
       const fps = (frames * 1000) / acc;
-      if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · res ${res.toFixed(2)}`;
+      if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · update ${(cpu / frames).toFixed(2)} ms · res ${res.toFixed(2)}`;
+      (window as unknown as Record<string, unknown>).__perf = { fps, updateMs: cpu / frames, res };
       if (save.data.quality === 'auto' && fps < 50 && res > 0.75 && !document.hidden) {
         slowWindows++;
         if (slowWindows >= 2) {
@@ -94,6 +97,7 @@ async function boot() {
       } else slowWindows = 0;
       acc = 0;
       frames = 0;
+      cpu = 0;
     }
   });
 

@@ -35,6 +35,7 @@ export class GameScene implements Scene {
   private gustWarned = false;
   private lastGo = 0;
   private coach: boolean;
+  private onHide = () => { if (document.hidden) this.pause(); };
 
   constructor(ctx: Ctx, level: LevelData) {
     this.ctx = ctx;
@@ -67,6 +68,7 @@ export class GameScene implements Scene {
     }
     uiRoot().append(this.root);
     input.enabled = true;
+    document.addEventListener('visibilitychange', this.onHide);
     this.showIntro();
   }
 
@@ -315,6 +317,7 @@ export class GameScene implements Scene {
   }
 
   exit() {
+    document.removeEventListener('visibilitychange', this.onHide);
     this.world.root.removeFromParent();
     this.world.destroy();
     this.root.remove();
