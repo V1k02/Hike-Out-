@@ -108,7 +108,10 @@ export type CourseEvent =
   | { type: 'start' }
   | { type: 'round'; index: number }
   | { type: 'finish' }
-  | { type: 'wrongWay'; index: number };
+  | { type: 'wrongWay'; index: number }
+  /** On the course side of the start line at GO: must return behind it. */
+  | { type: 'ocs' }
+  | { type: 'ocsClear' };
 
 /** Per-boat progress around the course. */
 export class CourseTracker {
@@ -122,6 +125,8 @@ export class CourseTracker {
   penalty = 0;
   /** Time each mark was rounded. */
   splits: number[] = [];
+  /** Over the line early: must get back to the pre-start side before starting. */
+  ocs = false;
 
   constructor(course: Course) {
     this.course = course;
@@ -143,6 +148,19 @@ export class CourseTracker {
     return wrapAngle(Math.atan2(y - m.y, x - m.x) - m.rayAng);
   }
 
+  /** Is (x,y) on the course side of the (infinite) start line? */
+  onCourseSide(x: number, y: number) {
+    const s = this.course.start;
+    return sideOf(s.ax, s.ay, s.bx, s.by, x, y) === this.course.courseSide;
+  }
+
+  /** Called at the starting signal. */
+  checkStart(x: number, y: number): CourseEvent[] {
+    if (this.course.drill || this.started || !this.onCourseSide(x, y)) return [];
+    this.ocs = true;
+    return [{ type: 'ocs' }];
+  }
+
   /** Finish now (drill objective complete). */
   complete(time: number) {
     if (this.finished) return;
@@ -156,6 +174,10 @@ export class CourseTracker {
     const c = this.course;
     if (!this.started) {
       const s = c.start;
+      if (this.ocs) {
+        if (!this.onCourseSide(x, y)) { this.ocs = false; ev.push({ type: 'ocsClear' }); }
+        return ev;
+      }
       if (segIntersect(px, py, x, y, s.ax, s.ay, s.bx, s.by) >= 0) {
         const side = sideOf(s.ax, s.ay, s.bx, s.by, x, y);
         if (side === c.courseSide) {

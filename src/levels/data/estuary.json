@@ -344,7 +344,7 @@
    "id": "estuary-3",
    "venue": "estuary",
    "seed": 2051,
-   "par": 114,
+   "par": 127,
    "name": "Upstream",
    "blurb": "Run against the tide, beat back with it.",
    "bounds": [

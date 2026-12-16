@@ -202,6 +202,7 @@ export class MiniMap {
   private next: SVGCircleElement;
   private wind: SVGGElement;
   private course: Course;
+  private ghost: SVGCircleElement;
 
   constructor(level: LevelData, colors: { color: string; player: boolean }[]) {
     this.course = buildCourse(level);
@@ -215,8 +216,10 @@ export class MiniMap {
       ${courseSvg(level, this.course, this.F, { legs: true, labels: true, lineLabels: false, scale: 0.6 })}
       <circle class="nx" r="7" fill="none" stroke="#12455c" stroke-width="1.6"/>
       ${windBadge(0, 14, 14, 0.6)}
+      <circle class="gh" r="3.2" fill="rgba(255,255,255,0.7)" stroke="#12455c" stroke-width="0.8" stroke-dasharray="1.5 1.2" style="display:none"/>
       <g class="boats"></g>
     </svg>`;
+    this.ghost = this.el.querySelector('.gh') as SVGCircleElement;
     this.next = this.el.querySelector('.nx') as SVGCircleElement;
     this.wind = this.el.querySelector('.cm-wind') as SVGGElement;
     const g = this.el.querySelector('.boats') as SVGGElement;
@@ -233,8 +236,14 @@ export class MiniMap {
     this.el.addEventListener('click', () => this.el.classList.toggle('mini'));
   }
 
-  update(boats: { x: number; y: number; heading: number }[], next: { x: number; y: number } | null, windFrom: number) {
+  update(boats: { x: number; y: number; heading: number }[], next: { x: number; y: number } | null, windFrom: number, ghost: { x: number; y: number } | null = null) {
     const F = this.F;
+    if (ghost) {
+      const [x, y] = P(F, ghost.x, ghost.y);
+      this.ghost.setAttribute('cx', f1(Math.max(4, Math.min(F.W - 4, x))));
+      this.ghost.setAttribute('cy', f1(Math.max(4, Math.min(F.H - 4, y))));
+      this.ghost.style.display = '';
+    } else this.ghost.style.display = 'none';
     boats.forEach((b, i) => {
       const d = this.dots[i];
       if (!d) return;

@@ -3,6 +3,7 @@ import { save } from '../core/save';
 import { World } from '../game/world';
 import { levelById } from '../levels';
 import { h, ICONS, iconButton, uiRoot } from '../ui/dom';
+import { settingsOverlay } from '../ui/screens';
 import type { Ctx, Scene } from './scene';
 
 /** Attract mode: an AI boat sails the lake behind the logo. */
@@ -11,6 +12,7 @@ export class TitleScene implements Scene {
   private world!: World;
   private el!: HTMLDivElement;
   private going = false;
+  private settings: HTMLElement | null = null;
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -24,12 +26,24 @@ export class TitleScene implements Scene {
 
     const go = h('button', { class: 'btn interactive', html: `<span style="width:22px;height:22px;display:inline-flex">${ICONS.play}</span><span>Set Sail</span>` });
     go.addEventListener('click', () => this.start());
-    const mute = iconButton(audio.muted ? ICONS.mute : ICONS.sound, () => {
+    const toggleMute = () => {
       audio.unlock();
       audio.setMuted(!audio.muted);
       save.set('muted', audio.muted);
       mute.innerHTML = audio.muted ? ICONS.mute : ICONS.sound;
-    }, 'Sound');
+    };
+    const mute = iconButton(audio.muted ? ICONS.mute : ICONS.sound, toggleMute, 'Sound');
+    const gear = iconButton(ICONS.gear, () => {
+      audio.unlock();
+      audio.click();
+      this.settings?.remove();
+      this.settings = settingsOverlay({
+        onClose: () => { this.settings?.remove(); this.settings = null; },
+        onMute: toggleMute,
+        onQuality: (q) => this.ctx.setQuality(q),
+      });
+      uiRoot().append(this.settings);
+    }, 'Settings');
     const keys = this.ctx.input.isTouch
       ? 'Drag left side to steer · slider to trim · HIKE button to lean out'
       : 'A / D steer  ·  W / S trim the sail  ·  Space hike out  ·  Esc pause';
@@ -37,14 +51,14 @@ export class TitleScene implements Scene {
       h('div', { class: 'logo', html: 'Hike Out<span>!</span>' }),
       h('div', { class: 'tagline' }, 'A cozy little dinghy racing game'),
       go,
-      h('div', { class: 'corner' }, mute),
+      h('div', { class: 'corner' }, mute, gear),
       h('div', { class: 'foot' }, keys),
     );
     uiRoot().append(this.el);
   }
 
   private start() {
-    if (this.going) return;
+    if (this.going || this.settings) return;
     this.going = true;
     audio.unlock();
     audio.setMuted(save.data.muted);
@@ -74,5 +88,6 @@ export class TitleScene implements Scene {
     this.world.root.removeFromParent();
     this.world.destroy();
     this.el.remove();
+    this.settings?.remove();
   }
 }

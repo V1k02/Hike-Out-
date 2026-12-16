@@ -67,6 +67,11 @@ async function boot() {
       if (!level) return;
       go(() => new GameScene(ctx, level), venueBg(id));
     },
+    setQuality: (q) => {
+      save.set('quality', q);
+      res = q === 'low' ? Math.min(1, maxRes) : maxRes;
+      app.renderer.resize(app.screen.width, app.screen.height, res);
+    },
   };
 
   app.renderer.on('resize', (w: number, hh: number) => scene?.resize(w, hh));

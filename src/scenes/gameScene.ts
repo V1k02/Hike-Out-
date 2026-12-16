@@ -1,4 +1,4 @@
-import { CAPSIZE, PHYSICS, type BoatId } from '../config';
+import { CAPSIZE, PENALTY, PHYSICS, type BoatId } from '../config';
 import { audio } from '../core/audio';
 import { DEG } from '../core/math';
 import { save } from '../core/save';
@@ -9,8 +9,10 @@ import type { LevelData } from '../levels/types';
 import { optimalSheet } from '../physics/boat';
 import { h, uiRoot } from '../ui/dom';
 import { Hud } from '../ui/hud';
-import { introOverlay, pauseOverlay, resultsOverlay } from '../ui/screens';
+import { introOverlay, pauseOverlay, resultsOverlay, settingsOverlay } from '../ui/screens';
+import { GhostRecorder, loadGhost, saveGhost } from '../game/ghost';
 import { TouchControls } from '../ui/touch';
+import { FOUL_TEXT } from '../game/rules';
 import { MiniMap } from '../ui/courseMap';
 import type { Ctx, Scene } from './scene';
 
@@ -40,6 +42,7 @@ export class GameScene implements Scene {
   private steerHardT = 0;
   private powerT = 0;
   private raceT = 0;
+  private recorder = new GhostRecorder();
   private onHide = () => { if (document.hidden) this.pause(); };
 
   constructor(ctx: Ctx, level: LevelData) {
@@ -54,6 +57,14 @@ export class GameScene implements Scene {
     this.world = new World(app, this.level, this.boatId, { countdown: true });
     this.world.race.hold = true;
     this.world.onThunder = (d, p) => audio.thunder(d, p);
+    // Replaying a finished level: race your best run's ghost.
+    if (this.level.id in save.data.levels) {
+      const g = loadGhost(this.level.id);
+      if (g) {
+        this.world.setGhost(g);
+        this.world.setGhostVisible(save.data.ghost);
+      }
+    }
     app.stage.addChild(this.world.root);
 
     this.root = h('div', { class: 'game-ui' });
@@ -72,6 +83,7 @@ export class GameScene implements Scene {
       const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
       this.minimap = new MiniMap(this.level, this.world.race.entrants.map((e) => ({ color: hex(e.sailColor), player: e.isPlayer })));
       this.hud.el.append(this.minimap.el);
+      this.minimap.el.style.display = save.data.minimap ? '' : 'none';
     }
     if (input.isTouch) {
       document.body.classList.add('is-touch');
@@ -96,6 +108,9 @@ export class GameScene implements Scene {
     this.setOverlay(null);
     this.state = 'race';
     this.world.race.hold = false;
+    if (this.world.race.phase === 'countdown' && (this.coach || this.level.id === 'estuary-1')) {
+      this.hint('prestart', '<b>15 seconds to the start!</b> Be close to the start line at GO — but <b>behind it</b>. Cross early and you have to go back.', 6, 9999);
+    }
     // Debug: ?autopilot lets the AI sail the player's boat.
     if (new URLSearchParams(location.search).has('autopilot')) {
       const p = this.world.race.player!;
@@ -120,7 +135,20 @@ export class GameScene implements Scene {
     if (this.state !== 'race') return;
     this.state = 'paused';
     this.world.paused = true;
+    this.showPause();
+  }
+
+  private showPause() {
     this.setOverlay(pauseOverlay({
+      onSettings: () => this.setOverlay(settingsOverlay({
+        onClose: () => this.showPause(),
+        onMute: () => this.toggleMute(),
+        onQuality: (q) => this.ctx.setQuality(q),
+        onChange: () => {
+          this.world.setGhostVisible(save.data.ghost);
+          if (this.minimap) this.minimap.el.style.display = save.data.minimap ? '' : 'none';
+        },
+      })),
       onResume: () => this.resume(),
       onRestart: () => this.ctx.toGame(this.level.id),
       onMap: () => this.ctx.toMap(this.level.id),
@@ -168,6 +196,7 @@ export class GameScene implements Scene {
     const bi = this.state === 'race' && race.phase !== 'done' ? input.boatInput() : { steer: 0, trim: 0, sheetAbs: null, hike: false };
     if (this.state === 'finishing' || this.state === 'results') { bi.sheetAbs = 0.9; }
     const events = this.world.update(dt, bi);
+    if (!player.tracker.finished && this.state !== 'intro') this.recorder.sample(race.clock, b);
 
     for (const ev of events) {
       if (ev.kind === 'tick') { this.hud.showCount(String(ev.n)); audio.tick(ev.n); }
@@ -188,7 +217,17 @@ export class GameScene implements Scene {
       else if (ev.kind === 'course') {
         if (ev.who !== player) continue;
         const e = ev.ev;
-        if (e.type === 'start') { this.hud.toast('Started!', 'good'); audio.chime(); }
+        if (e.type === 'start') {
+          const late = race.time;
+          this.hud.toast(late < 2 ? `Great start! +${late.toFixed(1)}s` : `Started! +${late.toFixed(1)}s`, 'good');
+          audio.chime();
+        } else if (e.type === 'ocs') {
+          this.hud.toast('Over early!', 'bad', 2400);
+          audio.warn();
+          this.hint('ocs', 'You were <b>over the start line</b> at GO. Sail back to the pre-start side of the line, then cross it again to start.', 6, 10);
+        } else if (e.type === 'ocsClear') {
+          this.hud.toast('Back behind — now start!', 'good');
+        }
         else if (e.type === 'round') {
           const left = race.course.marks.length - e.index - 1;
           this.hud.toast(left > 0 ? `Mark ${e.index + 1} ✓` : 'Last mark ✓ — to the finish!', 'good');
@@ -203,6 +242,21 @@ export class GameScene implements Scene {
           this.finishT = 0;
           input.enabled = false;
         }
+      } else if (ev.kind === 'foul') {
+        if (ev.who === player) {
+          audio.warn();
+          this.hud.toast(`Foul! ${PENALTY.turns} penalty turns`, 'bad', 2600);
+          this.hint('foul', `${FOUL_TEXT[ev.reason]} Sail clear and do <b>${PENALTY.turns} full 360° turns</b> — or lose ${PENALTY.unservedTime}s per turn at the finish.`, 7, 3);
+        } else if (ev.victim === player) {
+          this.hud.toast(`${ev.who.name} fouled you — they must turn`, '', 2400);
+        }
+      } else if (ev.kind === 'penaltyTurn') {
+        if (ev.who === player) {
+          this.hud.toast(ev.left > 0 ? `Turn done — ${ev.left} to go` : 'Penalty done ✓', 'good');
+          audio.chime();
+        }
+      } else if (ev.kind === 'unserved') {
+        if (ev.who === player) this.hud.toast(`+${ev.seconds}s — penalty turns not taken`, 'bad', 2600);
       } else if (ev.kind === 'boat') {
         const mine = ev.who === player;
         const e = ev.ev;
@@ -268,7 +322,11 @@ export class GameScene implements Scene {
     const win = (b.cfg.trimWidth * 0.75) / (PHYSICS.boomMax - PHYSICS.boomMin);
     const tr = player.tracker;
     this.hud.update({
-      time: tr.finished ? tr.finishTime - tr.penalty : race.time,
+      time: tr.finished ? tr.finishTime - tr.penalty : race.phase === 'countdown' ? -race.countdown : race.time,
+      pre: race.phase === 'countdown',
+      over: race.phase === 'countdown' && !race.course.drill && tr.onCourseSide(b.x, b.y) ? 'early' : tr.ocs ? 'ocs' : null,
+      owed: player.owed,
+      turnProg: race.turnProgress(player),
       penalty: tr.penalty,
       next: this.level.objective ? race.objectiveDone : tr.next,
       total: this.level.objective ? this.level.objective.count : tr.total,
@@ -300,7 +358,7 @@ export class GameScene implements Scene {
     const W = this.ctx.app.screen.width, H = this.ctx.app.screen.height;
     const m = 56;
     const off = sp.x < m || sp.y < m + 40 || sp.x > W - m || sp.y > H - m - 90;
-    this.minimap?.update(race.entrants.map((e) => e.boat), tr.finished ? null : tgt, w.from);
+    this.minimap?.update(race.entrants.map((e) => e.boat), tr.finished ? null : tgt, w.from, this.world.ghostPos());
     if (off && !tr.finished && this.state !== 'intro' && !this.level.objective) {
       const cx = W / 2, cy = H / 2;
       const dx = sp.x - cx, dy = sp.y - cy;
@@ -346,14 +404,19 @@ export class GameScene implements Scene {
     const flags: [boolean, boolean, boolean] = [
       rivals ? p.place <= goal : time <= this.level.par,
       tr.capsizes === 0,
-      o ? (o.kind === 'tacks' ? race.stalls === 0 : race.roughGybes === 0) : tr.markHits === 0,
+      o ? (o.kind === 'tacks' ? race.stalls === 0 : race.roughGybes === 0) : tr.markHits === 0 && p.fouls === 0,
     ];
     const labels: [string, string, string] = [
       rivals ? (goal > 1 ? `Finish top ${goal}` : 'Win the race') : `Under ${Math.floor(this.level.par / 60)}:${String(Math.floor(this.level.par % 60)).padStart(2, '0')}`,
       'No capsize',
-      o ? (o.kind === 'tacks' ? 'No stalls in irons' : 'Controlled gybes') : 'Clean roundings',
+      o ? (o.kind === 'tacks' ? 'No stalls in irons' : 'Controlled gybes') : rivals ? 'Clean racing' : 'Clean roundings',
     ];
     const res = save.record(this.level.id, flags, time);
+    // keep the ghost of the best run (or the first one)
+    if (res.newBest || !loadGhost(this.level.id)) {
+      const g = this.recorder.finish(this.boatId, time);
+      if (g) saveGhost(this.level.id, g);
+    }
     const nx = nextLevel(this.level.id);
     this.setOverlay(resultsOverlay({
       level: this.level, time, best: res.rec.best, newBest: res.newBest && !!res.prevStars,

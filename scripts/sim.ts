@@ -24,16 +24,27 @@ for (const venue of ['lake', 'estuary', 'sea', 'cape']) {
     if (only.length && !only.includes(level.id)) continue;
     if (level.objective) { console.log(`· ${level.id.padEnd(10)} ${level.name.padEnd(16)} drill — par set by hand (${level.par}s)`); continue; }
     const times: number[] = [];
-    let capsizes = 0, hits = 0, ok = true;
+    let capsizes = 0, hits = 0, ok = true, fouls = 0, ocs = 0, late = 0;
     for (let run = 0; run < 3; run++) {
       const lv = { ...level, seed: level.seed + run * 101 };
-      const race = new Race(lv, boat, { aiPlayer: true, countdown: false });
+      const race = new Race(lv, boat, { aiPlayer: true });
+      race.hold = false;
       const dt = 1 / 60;
       let t = 0;
-      while (race.phase !== 'done' && t < 500) { race.update(dt); t += dt; }
+      let started = -1;
+      const drain = () => {
+        for (const ev of race.events) {
+          if (ev.kind === 'course' && ev.ev.type === 'ocs') ocs++;
+          if (ev.kind === 'course' && ev.ev.type === 'start' && ev.who.isPlayer) started = race.time;
+        }
+        race.events.length = 0;
+      };
+      while (race.phase !== 'done' && t < 500) { race.update(dt); drain(); t += dt; }
+      late += Math.max(0, started);
       const p = race.player!;
       // keep the clock running until the rivals are home too (for their times)
-      while (t < 700 && race.entrants.some((e) => !e.tracker.finished)) { race.phase = 'racing'; race.update(dt); t += dt; }
+      while (t < 700 && race.entrants.some((e) => !e.tracker.finished)) { race.phase = 'racing'; race.update(dt); drain(); t += dt; }
+      fouls += race.entrants.reduce((a, e) => a + e.fouls, 0);
       if (!p.tracker.finished) {
         ok = false;
         console.log(`  ✗ ${level.id} run ${run}: DNF at mark ${p.tracker.next}/${p.tracker.total} started=${p.tracker.started} pos=(${p.boat.x.toFixed(0)},${p.boat.y.toFixed(0)})`);
@@ -51,7 +62,7 @@ for (const venue of ['lake', 'estuary', 'sea', 'cape']) {
     if (!ok) { failures++; continue; }
     const avg = times.reduce((a, b) => a + b, 0) / times.length;
     const par = Math.ceil(avg * PAR_MARGIN);
-    console.log(`${ok ? '✓' : '✗'} ${level.id.padEnd(10)} ${level.name.padEnd(16)} ai ${avg.toFixed(1)}s  par→${par}s  capsizes ${capsizes}  hits ${hits}`);
+    console.log(`${ok ? '✓' : '✗'} ${level.id.padEnd(10)} ${level.name.padEnd(16)} ai ${avg.toFixed(1)}s  par→${par}s  capsizes ${capsizes}  hits ${hits}  fouls ${fouls}  ocs ${ocs}  start +${(late / 3).toFixed(1)}s`);
     if (write && boat === 'optimist') level.par = par;
   }
   if (write) writeFileSync(url, JSON.stringify(file, null, 1) + '\n');

@@ -2,6 +2,7 @@ import { DEG, clamp, rng, vecHeading, wrapAngle, type Rng } from '../core/math';
 import { optimalSheet, type BoatInput, type BoatSim } from '../physics/boat';
 import type { Environment } from '../physics/environment';
 import type { CourseTracker } from './course';
+import { giveWay } from './rules';
 
 /**
  * Simple racing AI: heads for the next mark, beats upwind on laylines,
@@ -31,6 +32,19 @@ export class AIController {
   /** Every buoy / line end on the course, for collision avoidance. */
   private buoys: { x: number; y: number; r: number }[] = [];
   private gatePick = 0;
+  /** Seconds to the start signal (0 once racing). */
+  countdown = 0;
+  /** Penalty turns owed. */
+  owed = 0;
+  /** The other boats in the race, for right-of-way. */
+  others: BoatSim[] = [];
+  private penDir = 0;
+  /** Pre-start: loitering behind the line, waiting for the right moment. */
+  private holding = false;
+  /** Pre-start: running at the line early, so spill wind. */
+  private early = false;
+  private alongLine = false;
+  private behind = 0;
 
   constructor(boat: BoatSim, tracker: CourseTracker, skill = 1, seed = 1) {
     this.boat = boat;
@@ -81,8 +95,30 @@ export class AIController {
       const first = c.marks[0] ?? { x: c.finish.cx, y: c.finish.cy };
       if ((first.x - px) * nx + (first.y - py) * ny < 0) { nx = -nx; ny = -ny; }
       // Already on the course side without having crossed the line? Go back round first.
-      const onCourse = (b.x - px) * nx + (b.y - py) * ny > 0;
-      if (onCourse) return { x: px - nx * 90, y: py - ny * 90 };
+      this.holding = false;
+      this.early = false;
+      this.alongLine = false;
+      const behind = -((b.x - px) * nx + (b.y - py) * ny);
+      this.behind = behind;
+      if (behind < 0) return { x: px - nx * 90, y: py - ny * 90 };
+      if (this.countdown > 0) {
+        // Time needed to reach the line from here, plus a margin weaker sailors overdo.
+        const v = b.cfg.maxSpeed * 0.55;
+        const need = behind / v + 3 + (1 - this.skill) * 5;
+        if (this.countdown > need + 1) this.holding = true;
+        // Running in: where would we be at the gun at this speed? If over, spill wind.
+        const vn = b.vx * nx + b.vy * ny;
+        const atGun = -behind + Math.max(0, vn) * (this.countdown + 0.5);
+        this.early = atGun > -10 - (1 - this.skill) * 40;
+        // Right on the line with time to spare: bear off along it to kill the approach.
+        if (behind < 20 + vn * 0.8 && this.countdown > 1.2 && vn > 10) {
+          this.alongLine = true;
+          const ax = -ny, ay = nx;
+          const fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
+          const sgn = fx * ax + fy * ay >= 0 ? 1 : -1;
+          return { x: b.x + ax * sgn * 200 - nx * 40, y: b.y + ay * sgn * 200 - ny * 40 };
+        }
+      }
       return { x: px + nx * 80, y: py + ny * 80 };
     }
     if (tr.next < c.marks.length) {
@@ -139,6 +175,53 @@ export class AIController {
     return { x: mx + Math.cos(ang) * R, y: my + Math.sin(ang) * R };
   }
 
+  private crowded(r: number) {
+    const b = this.boat;
+    return this.others.some((o) => !o.capsized && Math.hypot(o.x - b.x, o.y - b.y) < r + o.cfg.length);
+  }
+
+  /** Penalty turns are taken in clear water: nobody close by. */
+  private roomToTurn() {
+    return !this.crowded(90);
+  }
+
+  /** Right of way: if we must keep clear of a boat we're about to meet, alter course. */
+  private keepClear(desired: number, windFrom: number, noGo: number) {
+    const b = this.boat;
+    const look = 1.2 + 2 * this.skill;
+    for (const o of this.others) {
+      if (o.capsized) continue;
+      const dx = o.x - b.x, dy = o.y - b.y;
+      if (dx * dx + dy * dy > 260 * 260) continue;
+      const dvx = o.vx - b.vx, dvy = o.vy - b.vy;
+      const vv = dvx * dvx + dvy * dvy;
+      const t = vv > 1e-3 ? clamp(-(dx * dvx + dy * dvy) / vv, 0, look) : 0;
+      const cx = dx + dvx * t, cy = dy + dvy * t;
+      if (Math.hypot(cx, cy) > b.radius + o.radius + 14) continue;
+      const gw = giveWay(b, o, windFrom);
+      if (!gw || gw.boat !== b) continue;
+      let hd = desired;
+      if (gw.reason === 'windward') {
+        // head up, away from the leeward boat
+        const r = wrapAngle(b.heading - windFrom);
+        hd = Math.abs(r) > noGo + 18 * DEG ? wrapAngle(b.heading - Math.sign(r) * 15 * DEG) : b.heading;
+      } else {
+        // duck behind the other boat's stern
+        const ox = Math.sin(o.heading), oy = -Math.cos(o.heading);
+        const L = o.cfg.length * 1.6;
+        hd = vecHeading(o.x - ox * L - b.x, o.y - oy * L - b.y);
+        if (gw.reason === 'astern') hd = wrapAngle(hd + (wrapAngle(hd - b.heading) >= 0 ? 0.25 : -0.25));
+      }
+      // Never tack to keep clear: stay on this tack, bearing away if need be.
+      const side = b.twa >= 0 ? 1 : -1; // heading = windFrom - side*angle
+      const ang = -side * wrapAngle(hd - windFrom);
+      if (ang < 0) hd = wrapAngle(b.heading - side * 35 * DEG);
+      else if (ang < noGo + 4 * DEG) hd = wrapAngle(windFrom - side * (noGo + 4 * DEG));
+      return hd;
+    }
+    return desired;
+  }
+
   update(dt: number, env: Environment): BoatInput {
     const b = this.boat;
     const tr = this.tracker;
@@ -152,6 +235,12 @@ export class AIController {
     const wp = this.waypoint();
     this.wp = wp;
     const w = env.wind.sample(b.x, b.y);
+    // Penalty turns: spin on the spot (bear away first) until they're done.
+    if (this.owed > 0 && !b.capsized && (this.penDir || this.roomToTurn())) {
+      if (!this.penDir) this.penDir = -(Math.sign(b.twa) || 1);
+      return { steer: this.penDir, trim: 0, sheetAbs: clamp(optimalSheet(b.atwa / DEG), 0, 1), hike: b.heel > 0.32 };
+    }
+    this.penDir = 0;
     const bearing = vecHeading(wp.x - b.x, wp.y - b.y);
     const rel = wrapAngle(bearing - w.from);
     const close = b.noGo + (7 + this.overstand) * DEG;
@@ -168,6 +257,8 @@ export class AIController {
       if (dist < 90 && this.tackLock <= 0) side = rel < 0 ? 1 : -1;
       // Never tack without way on: a slow boat stalls in irons.
       if (side !== curSide && b.speed < b.cfg.maxSpeed * 0.22 && !blocked) side = curSide;
+      // Don't tack into someone's path.
+      if (side !== curSide && !blocked && this.crowded(70 + 40 * this.skill)) side = curSide;
       if (side !== curSide) this.tackLock = 4;
       desired = wrapAngle(w.from - side * close);
     } else if (Math.abs(rel) > run) {
@@ -208,6 +299,11 @@ export class AIController {
       this.unstickHeading = hd;
     }
     if (this.unstickT > 0) { this.unstickT -= dt; desired = this.unstickHeading; }
+    // Pre-start: too early to go? Sit with the sail flapping, pointing at the line.
+    const luff = this.early || this.holding || this.alongLine;
+    // Close to the line and early: luff head to wind and stop dead.
+    if (this.holding && this.behind < 150) desired = wrapAngle(w.from - curSide * (b.noGo - 8 * DEG));
+    desired = this.keepClear(desired, w.from, b.noGo);
     this.desired = desired;
     const err = wrapAngle(desired - b.heading);
     // Tacks: turn through the wind, gybes: through the stern — shortest is fine for both.
@@ -216,6 +312,7 @@ export class AIController {
     const atwaDeg = b.atwa / DEG;
     let sheet = optimalSheet(atwaDeg) + this.trimNoise;
     if (b.heel > 0.62) sheet += (b.heel - 0.62) * 1.6;
+    if (luff) sheet = 1;
     const hike = b.heel > 0.32 || (w.gust > 0.3 && b.atwa > b.noGo);
     return { steer, trim: 0, sheetAbs: clamp(sheet, 0, 1), hike };
   }
