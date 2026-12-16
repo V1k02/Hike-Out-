@@ -120,6 +120,8 @@ h1, h2, h3, .num, button { font-family: 'Fredoka', 'Nunito', sans-serif; }
 @keyframes shake { 25% { transform: translateX(-1.5px); } 75% { transform: translateX(1.5px); } }
 .wind svg { width: 108px; height: 108px; }
 .wind .kn { font-weight: 800; font-size: 13px; color: var(--ink-soft); margin-top: -2px; }
+.wind.dirty { box-shadow: var(--shadow), 0 0 0 3px rgba(120, 90, 60, 0.45); }
+.wind.dirty .kn { color: #9a5b1c; }
 .wind.gust { box-shadow: var(--shadow), 0 0 0 3px rgba(18, 69, 92, 0.25); }
 .trim { width: 58px; padding: 10px 0; }
 .trim .track { position: relative; width: 18px; height: 128px; margin: 6px auto 2px; border-radius: 9px; background: #d8e4e8; overflow: visible; }
@@ -199,6 +201,33 @@ h1, h2, h3, .num, button { font-family: 'Fredoka', 'Nunito', sans-serif; }
 .chip { background: var(--paper-2); border-radius: 999px; padding: 6px 12px; font-weight: 800; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
 .intro .row { justify-content: flex-start; }
 
+/* Rules School: animated lesson diagram + rule box */
+.lesson-demo { flex: 0 0 360px; display: flex; flex-direction: column; gap: 8px; }
+.lesson-demo svg { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: inset 0 0 0 2px rgba(18,69,92,0.08); }
+.lesson-demo .cap { min-height: 3.3em; font-size: 14px; font-weight: 700; line-height: 1.4; color: var(--ink); background: var(--paper-2); border-radius: 12px; padding: 8px 12px; text-align: left; }
+.lesson-demo .cap.in { animation: capIn 0.4s ease-out both; }
+.lesson-demo .cap b { color: var(--coral-d); }
+@keyframes capIn { from { opacity: 0; transform: translateY(5px); } }
+.rulebox { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: #e3f4f8; border-left: 5px solid var(--teal); font-weight: 700; line-height: 1.4; font-size: 14.5px; }
+.rulebox b { color: var(--teal-d); }
+.lessonfail { max-width: min(860px, 94vw); text-align: left; }
+.lessonfail .cols { display: flex; gap: 22px; align-items: flex-start; }
+.lessonfail .col { flex: 1 1 0; min-width: 0; }
+.lessonfail h2 { color: var(--red); }
+.lessonfail .venue { font-weight: 800; color: var(--coral); text-transform: uppercase; letter-spacing: 1.5px; font-size: 13px; }
+.lessonfail .sub { margin-bottom: 0; line-height: 1.45; }
+.lessonfail .sub b { color: var(--ink); }
+.lessonfail .row { justify-content: flex-start; }
+@media (max-width: 720px) {
+  .intro .cols, .lessonfail .cols { flex-direction: column-reverse; gap: 12px; }
+  .lesson-demo { flex-basis: auto; width: 100%; max-width: 380px; align-self: center; }
+}
+@media (max-height: 560px) and (min-width: 721px) {
+  .lesson-demo { flex-basis: 290px; }
+  .lesson-demo .cap { font-size: 13px; }
+  .intro.panel, .lessonfail.panel { padding: 18px 22px; }
+}
+
 .results { width: min(460px, 92vw); }
 .results .time { font-family: 'Fredoka'; font-size: 56px; font-weight: 600; line-height: 1; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
 .results .best { font-weight: 800; color: var(--ink-soft); font-size: 14px; }
@@ -255,6 +284,21 @@ h1, h2, h3, .num, button { font-family: 'Fredoka', 'Nunito', sans-serif; }
 .levelcard p { margin: 0 0 10px; font-weight: 700; color: var(--ink-soft); }
 .levelcard .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .levelcard .close { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; }
+.levelcard .btnrow { display: flex; gap: 10px; align-items: center; }
+.chart .school, .chart .school-lbl { cursor: pointer; }
+.chart .school:hover ellipse:nth-child(2) { fill: #dff1f5; }
+.schoolcard { width: min(440px, 92vw); max-height: min(640px, 88vh); display: flex; flex-direction: column; }
+.schoolcard .lessons { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; margin: 0 -6px; padding: 2px 6px; }
+.lesson-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: 14px; background: var(--paper-2); font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: transform 0.12s, background 0.12s; }
+.lesson-row:hover { background: #efe5cf; transform: translateX(2px); }
+.lesson-row.focus { box-shadow: inset 0 0 0 2px var(--coral); }
+.lesson-row .n { flex: 0 0 30px; height: 30px; border-radius: 50%; background: var(--coral); color: #fff; font-family: 'Fredoka'; font-weight: 600; display: grid; place-items: center; }
+.lesson-row.done .n { background: var(--teal); }
+.lesson-row .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lesson-row .nm b { font-family: 'Fredoka'; font-weight: 600; font-size: 16px; }
+.lesson-row .nm small { font-weight: 700; color: var(--ink-soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lesson-row .st { display: flex; gap: 1px; }
+.lesson-row .st svg { width: 16px; height: 16px; }
 .boatinfo { font-size: 12px; font-weight: 700; color: var(--ink-soft); max-width: 380px; text-align: center; margin: 0 auto 4px; }
 
 /* ------------------------------------------------------------------ touch */

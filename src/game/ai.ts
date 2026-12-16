@@ -38,6 +38,8 @@ export class AIController {
   owed = 0;
   /** The other boats in the race, for right-of-way. */
   others: BoatSim[] = [];
+  /** Mark this boat and another are both about to round (for mark-room), set by the race. */
+  sharedMark: (o: BoatSim) => { x: number; y: number } | null = () => null;
   private penDir = 0;
   /** Pre-start: loitering behind the line, waiting for the right moment. */
   private holding = false;
@@ -45,6 +47,10 @@ export class AIController {
   private early = false;
   private alongLine = false;
   private behind = 0;
+  private spill = false;
+  private dirtyT = 0;
+  private commitSide = 1;
+  private commitT = 0;
 
   constructor(boat: BoatSim, tracker: CourseTracker, skill = 1, seed = 1) {
     this.boat = boat;
@@ -198,8 +204,10 @@ export class AIController {
       const t = vv > 1e-3 ? clamp(-(dx * dvx + dy * dvy) / vv, 0, look) : 0;
       const cx = dx + dvx * t, cy = dy + dvy * t;
       if (Math.hypot(cx, cy) > b.radius + o.radius + 14) continue;
-      const gw = giveWay(b, o, windFrom);
+      const gw = giveWay(b, o, windFrom, this.sharedMark(o));
       if (!gw || gw.boat !== b) continue;
+      // giving room at a mark, or stuck behind: slow down as well as steering clear
+      if (gw.reason === 'markroom' || gw.reason === 'astern') this.spill = true;
       let hd = desired;
       if (gw.reason === 'windward') {
         // head up, away from the leeward boat
@@ -232,6 +240,8 @@ export class AIController {
       this.noiseT = this.rnd.range(1, 3);
       this.trimNoise = this.rnd.range(-1, 1) * (1 - this.skill) * 0.35;
     }
+    this.commitT -= dt;
+    this.dirtyT = b.shadow > 0.12 ? this.dirtyT + dt : Math.max(0, this.dirtyT - dt * 2);
     const wp = this.waypoint();
     this.wp = wp;
     const w = env.wind.sample(b.x, b.y);
@@ -259,6 +269,16 @@ export class AIController {
       if (side !== curSide && b.speed < b.cfg.maxSpeed * 0.22 && !blocked) side = curSide;
       // Don't tack into someone's path.
       if (side !== curSide && !blocked && this.crowded(70 + 40 * this.skill)) side = curSide;
+      // Stuck in another boat's dirty air: tack away into clear air.
+      if (side === curSide && this.dirtyT > 2 + (1 - this.skill) * 5 && this.tackLock <= 0 && b.speed > b.cfg.maxSpeed * 0.3 && !this.crowded(25)
+        && !this.blocked(env, wrapAngle(w.from + side * close), 260)) {
+        side = -side;
+        this.dirtyT = 0;
+        this.commitSide = side;
+        this.commitT = 3;
+      }
+      // finish a tack we decided on, even though we're still on the old tack for a moment
+      if (this.commitT > 0) side = this.commitSide;
       if (side !== curSide) this.tackLock = 4;
       desired = wrapAngle(w.from - side * close);
     } else if (Math.abs(rel) > run) {
@@ -300,9 +320,10 @@ export class AIController {
     }
     if (this.unstickT > 0) { this.unstickT -= dt; desired = this.unstickHeading; }
     // Pre-start: too early to go? Sit with the sail flapping, pointing at the line.
-    const luff = this.early || this.holding || this.alongLine;
+    const luff0 = this.early || this.holding || this.alongLine;
     // Close to the line and early: luff head to wind and stop dead.
     if (this.holding && this.behind < 150) desired = wrapAngle(w.from - curSide * (b.noGo - 8 * DEG));
+    this.spill = false;
     desired = this.keepClear(desired, w.from, b.noGo);
     this.desired = desired;
     const err = wrapAngle(desired - b.heading);
@@ -312,7 +333,7 @@ export class AIController {
     const atwaDeg = b.atwa / DEG;
     let sheet = optimalSheet(atwaDeg) + this.trimNoise;
     if (b.heel > 0.62) sheet += (b.heel - 0.62) * 1.6;
-    if (luff) sheet = 1;
+    if (luff0 || this.spill) sheet = 1;
     const hike = b.heel > 0.32 || (w.gust > 0.3 && b.atwa > b.noGo);
     return { steer, trim: 0, sheetAbs: clamp(sheet, 0, 1), hike };
   }

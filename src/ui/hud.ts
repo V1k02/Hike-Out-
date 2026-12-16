@@ -26,6 +26,8 @@ export interface HudState {
   hiking: number;
   /** 0..1 reaching power zone with good trim. */
   power: number;
+  /** In another boat's wind shadow. */
+  dirty?: boolean;
   /** Start sequence running: `time` is negative (seconds to GO). */
   pre?: boolean;
   /** Over the start line: early before GO, or OCS after it. */
@@ -226,9 +228,10 @@ export class Hud {
     this.speedBox.classList.toggle('power', s.power > 0.6);
     this.windBox.classList.toggle('inpower', s.power > 0.6);
     this.windBoat.setAttribute('transform', `rotate(${((s.heading * 180) / Math.PI).toFixed(1)})`);
-    const kn = `${s.windKn.toFixed(0)} kn${s.gust > 0.25 ? ' · gust!' : ''}`;
+    const kn = `${s.windKn.toFixed(0)} kn${s.dirty ? ' · dirty air' : s.gust > 0.25 ? ' · gust!' : ''}`;
     if (kn !== this.last.kn) { this.windKn.textContent = kn; this.last.kn = kn; }
-    this.windBox.classList.toggle('gust', s.gust > 0.25);
+    this.windBox.classList.toggle('gust', s.gust > 0.25 && !s.dirty);
+    this.windBox.classList.toggle('dirty', !!s.dirty);
 
     const H = 128;
     const lo = Math.max(0, s.sheetOpt - s.sheetWin), hi = Math.min(1, s.sheetOpt + s.sheetWin);

@@ -78,6 +78,8 @@ export class BoatSim {
   /** Speed handicap (rivals on easy levels sail a bit slower). */
   perf = 1;
   frozen = false;
+  /** 0..1 wind-speed loss from other boats' wind shadow ("dirty air"), set by the race. */
+  shadow = 0;
   noGo: number;
   events: BoatEvent[] = [];
   /** Accumulated time (for animations). */
@@ -112,6 +114,7 @@ export class BoatSim {
     this.t += dt;
     const cfg = this.cfg;
     const w = env.wind.sample(this.x, this.y);
+    if (this.shadow > 0) w.speed *= 1 - this.shadow;
     this.windSpeed = w.speed;
     this.gust = w.gust;
     this.twa = wrapAngle(w.from - this.heading);

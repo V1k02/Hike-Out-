@@ -278,6 +278,7 @@ export const VENUE_UNLOCK: Record<string, number> = {
   estuary: 8,
   sea: 18,
   cape: 29,
+  school: 0,
 };
 
 export const DEBUG = {

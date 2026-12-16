@@ -9,10 +9,11 @@ import type { LevelData } from '../levels/types';
 import { optimalSheet } from '../physics/boat';
 import { h, uiRoot } from '../ui/dom';
 import { Hud } from '../ui/hud';
-import { introOverlay, pauseOverlay, resultsOverlay, settingsOverlay } from '../ui/screens';
+import { introOverlay, lessonFailOverlay, pauseOverlay, resultsOverlay, settingsOverlay } from '../ui/screens';
 import { GhostRecorder, loadGhost, saveGhost } from '../game/ghost';
 import { TouchControls } from '../ui/touch';
-import { FOUL_TEXT } from '../game/rules';
+import { FOUL_TEXT, type FoulReason } from '../game/rules';
+import { formatTime } from '../core/math';
 import { MiniMap } from '../ui/courseMap';
 import type { Ctx, Scene } from './scene';
 
@@ -79,7 +80,7 @@ export class GameScene implements Scene {
       finishPip: !this.level.objective,
     });
     this.root.append(this.hud.el);
-    if (!this.level.objective) {
+    if (!this.level.objective && !this.level.lesson) {
       const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
       this.minimap = new MiniMap(this.level, this.world.race.entrants.map((e) => ({ color: hex(e.sailColor), player: e.isPlayer })));
       this.hud.el.append(this.minimap.el);
@@ -108,7 +109,7 @@ export class GameScene implements Scene {
     this.setOverlay(null);
     this.state = 'race';
     this.world.race.hold = false;
-    if (this.world.race.phase === 'countdown' && (this.coach || this.level.id === 'estuary-1')) {
+    if (this.world.race.phase === 'countdown' && (this.coach || this.level.id === 'estuary-1' || this.level.lesson?.rule === 'start')) {
       this.hint('prestart', '<b>15 seconds to the start!</b> Be close to the start line at GO — but <b>behind it</b>. Cross early and you have to go back.', 6, 9999);
     }
     // Debug: ?autopilot lets the AI sail the player's boat.
@@ -219,6 +220,7 @@ export class GameScene implements Scene {
         const e = ev.ev;
         if (e.type === 'start') {
           const late = race.time;
+          this.startDelay = late;
           this.hud.toast(late < 2 ? `Great start! +${late.toFixed(1)}s` : `Started! +${late.toFixed(1)}s`, 'good');
           audio.chime();
         } else if (e.type === 'ocs') {
@@ -243,6 +245,10 @@ export class GameScene implements Scene {
           input.enabled = false;
         }
       } else if (ev.kind === 'foul') {
+        if (ev.who === player && this.level.lesson && this.state === 'race') {
+          this.failLesson(ev.reason, ev.victim.name);
+          continue;
+        }
         if (ev.who === player) {
           audio.warn();
           this.hud.toast(`Foul! ${PENALTY.turns} penalty turns`, 'bad', 2600);
@@ -256,6 +262,7 @@ export class GameScene implements Scene {
           audio.chime();
         }
       } else if (ev.kind === 'unserved') {
+        if (ev.who === player) this.unserved = true;
         if (ev.who === player) this.hud.toast(`+${ev.seconds}s — penalty turns not taken`, 'bad', 2600);
       } else if (ev.kind === 'boat') {
         const mine = ev.who === player;
@@ -291,6 +298,7 @@ export class GameScene implements Scene {
     if (this.state === 'race' && race.phase === 'racing' && !b.capsized) {
       this.raceT += dt;
       this.drillCoach();
+      this.lessonCoach(dt);
       // trying to turn with no speed
       this.steerHardT = Math.abs(bi.steer) > 0.7 && b.turnAuthority < 0.45 && b.atwa < b.noGo + 12 * DEG ? this.steerHardT + dt : 0;
       if (this.steerHardT > 1.0) this.hint('slowturn', 'Too slow to turn! The rudder needs water flowing past it — <b>bear away and build speed</b>, then tack.', 4, 12);
@@ -337,7 +345,8 @@ export class GameScene implements Scene {
       speedKn: b.speed / KN,
       heel: b.visHeel,
       windFrom: w.from,
-      windKn: w.speed * 12,
+      windKn: w.speed * (1 - b.shadow) * 12,
+      dirty: b.shadow > 0.08,
       gust: w.gust,
       heading: b.heading,
       noGo: b.noGo,
@@ -391,6 +400,83 @@ export class GameScene implements Scene {
   }
 
   private stallsSeen = 0;
+  private startDelay = NaN;
+  private unserved = false;
+  private dirtyT = 0;
+  private cues = new Set<string>();
+
+  /** The lesson's goal star: met or not, and its label. */
+  private lessonGoal(time: number): { ok: boolean; label: string } {
+    const ls = this.level.lesson!;
+    const race = this.world.race;
+    const par = `Under ${formatTime(this.level.par).replace(/\.\d$/, '')}`;
+    switch (ls.rule) {
+      case 'penalty': return { ok: !this.unserved, label: 'Both turns before the finish' };
+      case 'dirtyAir': return { ok: this.dirtyT < (ls.dirtyMax ?? 5), label: `Under ${ls.dirtyMax ?? 5} s in dirty air` };
+      case 'start': return { ok: this.startDelay <= (ls.startWithin ?? 2), label: `Start within ${ls.startWithin ?? 2} s of GO` };
+      default:
+        if (ls.beat) {
+          const r = race.entrants.find((e) => e.name === ls.beat);
+          return { ok: !r || !r.tracker.finished || r.tracker.finishTime > time, label: `Finish ahead of ${ls.beat}` };
+        }
+        return { ok: time <= this.level.par, label: par };
+    }
+  }
+
+  /** Lesson-specific coaching at the key moment. */
+  private lessonCoach(dt: number) {
+    const ls = this.level.lesson;
+    if (!ls) return;
+    const race = this.world.race;
+    const p = race.player!;
+    const b = p.boat;
+    if (b.shadow > 0.08) this.dirtyT += dt;
+    const cue = (key: string, html: string, secs = 5) => {
+      if (this.cues.has(key)) return;
+      this.cues.add(key);
+      this.hud.showCoach(html, secs);
+    };
+    const other = race.entrants.find((e) => !e.isPlayer);
+    const d = other ? Math.hypot(other.boat.x - b.x, other.boat.y - b.y) : Infinity;
+    switch (ls.rule) {
+      case 'portStarboard':
+        if (d < 300 && b.twa < 0) cue('meet', '<b>"Starboard!"</b> Gull is on starboard tack — you are on port. <b>Bear away</b> to pass behind her, or <b>tack</b> now.');
+        break;
+      case 'penalty':
+        if (this.raceT > 0.3) cue('go', 'Start turning! <b>Steer hard one way</b> and keep going round — the ring top left fills up.');
+        break;
+      case 'windward': {
+        const luffAt = ls.boats[0]?.luff?.[0] ?? 99;
+        if (b.t > luffAt + 0.2) cue('luff', 'Puffin is <b>luffing</b> (heading up)! You are windward: <b>head up too</b> and keep clear.', 4);
+        break;
+      }
+      case 'astern':
+        if (d < 120) cue('close', 'You are <b>clear astern</b>: don\'t touch her. <b>Steer to one side</b> now to overtake.');
+        break;
+      case 'downwind':
+        if (d < 290) cue('meet', 'Your boom is on your <b>right</b> → you are on <b>port</b>. Skua (boom left) is on <b>starboard</b>: keep clear!');
+        break;
+      case 'dirtyAir':
+        if (b.shadow > 0.1) cue('dirty', '<b>Dirty air!</b> You are in Gull\'s wind shadow (see the wind dial). <b>Tack away</b> to find clear wind.', 5);
+        break;
+      case 'markRoom': {
+        const m = race.course.marks[0];
+        if (m && Math.hypot(m.x - b.x, m.y - b.y) < 3 * b.cfg.length * 2.2) cue('zone', 'Nearly at the zone. Petrel is <b>inside</b> — <b>ease off</b>, let her round first, then go round close behind her.', 5);
+        break;
+      }
+    }
+  }
+
+  private failLesson(reason: FoulReason, victim: string) {
+    this.state = 'results';
+    this.ctx.input.enabled = false;
+    audio.warn();
+    this.setOverlay(lessonFailOverlay({
+      level: this.level, reason, victim,
+      onRetry: () => this.ctx.toGame(this.level.id),
+      onMap: () => this.ctx.toMap(this.level.id),
+    }));
+  }
 
   private showResults() {
     this.state = 'results';
@@ -401,12 +487,13 @@ export class GameScene implements Scene {
     const rivals = this.level.rivals ?? 0;
     const goal = this.level.goalPlace ?? 1;
     const o = this.level.objective;
-    const flags: [boolean, boolean, boolean] = [
+    const lg = this.level.lesson ? this.lessonGoal(time) : null;
+    const flags: [boolean, boolean, boolean] = lg ? [true, lg.ok, tr.capsizes === 0 && tr.markHits === 0] : [
       rivals ? p.place <= goal : time <= this.level.par,
       tr.capsizes === 0,
       o ? (o.kind === 'tacks' ? race.stalls === 0 : race.roughGybes === 0) : tr.markHits === 0 && p.fouls === 0,
     ];
-    const labels: [string, string, string] = [
+    const labels: [string, string, string] = lg ? [this.level.lesson!.rule === 'penalty' ? 'Penalty taken' : 'Rule kept — no fouls', lg.label, 'No capsize or buoy hits'] : [
       rivals ? (goal > 1 ? `Finish top ${goal}` : 'Win the race') : `Under ${Math.floor(this.level.par / 60)}:${String(Math.floor(this.level.par % 60)).padStart(2, '0')}`,
       'No capsize',
       o ? (o.kind === 'tacks' ? 'No stalls in irons' : 'Controlled gybes') : rivals ? 'Clean racing' : 'Clean roundings',

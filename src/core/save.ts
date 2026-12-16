@@ -52,6 +52,11 @@ class SaveStore {
     }
   }
 
+  /** Stars available in the whole game (3 per course, school included). */
+  get maxStars() {
+    return Object.values(LEVELS).reduce((a, ls) => a + ls.length * 3, 0);
+  }
+
   get totalStars() {
     return Object.values(this.data.levels).reduce((a, r) => a + r.stars, 0);
   }
@@ -66,6 +71,8 @@ class SaveStore {
 
   /** A level is playable if its venue is unlocked and the previous level in the venue was finished. */
   levelUnlocked(id: string) {
+    // Rules School lessons are always open, in any order.
+    if (LEVELS.school.some((l) => l.id === id)) return true;
     for (const v of VENUE_ORDER) {
       const i = LEVELS[v].findIndex((l) => l.id === id);
       if (i < 0) continue;

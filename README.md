@@ -51,13 +51,41 @@ npm run preview    # serve the production build
   Be close to the start line at GO, but behind it. A boat over the line at GO is **OCS**
   (over early). It has to sail back behind the line and cross again; the HUD flags this.
 - **Right of way** (simplified Racing Rules of Sailing): a boat tacking keeps clear; a
-  boat on port tack keeps clear of one on starboard tack (wind over its right side); on
+  boat on port tack keeps clear of one on starboard tack (wind over its right side; when
+  running, the side opposite the boom); at a mark the outside boat gives the inside boat
+  room (three-length zone); on
   the same tack the boat clear astern keeps clear, and when overlapped the windward boat
   keeps clear. A boat that tacks right in front of another one is in the wrong.
 - If boats collide, the boat that had to keep clear owes **two penalty turns** (two
   full 360° turns; the HUD ring shows progress). Turns not taken by the finish cost 15 s
   each. Rivals keep clear and take their turns too; their name labels show `↻2` or `OCS`.
 - In races with rivals, the third star is "Clean racing": no buoy hits and no fouls.
+
+### Rules School
+
+Tap the small pond in the bottom-left corner of the chart (**Rules School**) for eight
+short lessons, open from the start and playable in any order:
+
+| # | Lesson | Rule | What you practise |
+|---|--------|------|-------------------|
+| 1 | Port & Starboard | RRS 10 | Upwind on port: duck behind or tack away from a starboard boat |
+| 2 | Penalty Turns | RRS 44.2 | Take your two turns (each one a tack and a gybe), then finish |
+| 3 | Windward Boat | RRS 11 (and 16) | The leeward boat luffs slowly; the windward boat heads up and keeps clear |
+| 4 | Overtaking | RRS 12 / 11 | Clear astern and faster: pass to one side and keep clear while overlapped |
+| 5 | Downwind Tacks | RRS 10 | Downwind your tack is the side opposite your boom; port keeps clear |
+| 6 | Dirty Air | tactics | Get out of another boat's wind shadow (dark wedge, "dirty air" on the wind dial) |
+| 7 | Mark Room | RRS 18 | Outside boat gives the inside boat room at the mark; round "wide in, tight out" |
+| 8 | Perfect Start | RRS 29.1 | Behind the line until GO, then cross at full speed; OCS boats go back |
+
+Before each lesson an animated diagram shows the situation, in place of the course
+minimap. A foul ends the lesson with an explanation of the rule and the diagram again.
+Stars: no fouls, the lesson's goal (time, beat the other boat, under 5 s in dirty air,
+start within 2 s of GO, turns taken), and no capsizes or buoy hits. Lesson stars also count
+toward unlocking boats and venues.
+
+Rules are simplified: right of way is decided when boats touch; mark-room applies inside
+the three-length zone round the next mark. Wind shadow from any boat slows boats up to
+about seven lengths downwind of it, in every race.
 
 ### Ghost and settings
 
@@ -105,6 +133,8 @@ scripts/
   waves, land polygons, start line, marks with rounding side (optional `gate` second buoy
   and `label`), start position, par, laylines, rival count / `rivalSkill` / `goalPlace`,
   `courseName`, tips. Drill levels omit `start` and set `objective: { kind, count }`.
+  Rules School lessons (`school.json`) omit `start`, set a `finish` line (flying start)
+  and a `lesson` (rule, scripted boats that hold a course or luff, or AI-sailed boats).
 - `scripts/levelgen.ts` has builders for regatta courses (`windwardLeeward`, `triangle`,
   `trapezoid`) laid out in a wind-relative frame.
 - `npm run levels` regenerates the JSON from `scripts/levelgen.ts` (existing pars are kept).
