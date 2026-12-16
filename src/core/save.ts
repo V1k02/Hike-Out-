@@ -18,12 +18,17 @@ export interface SaveData {
   quality: 'auto' | 'high' | 'low';
   seenBoats: BoatId[];
   seenVenues: VenueId[];
+  /** Show a ghost of your best run when replaying a level. */
+  ghost: boolean;
+  /** Show the course minimap during races. */
+  minimap: boolean;
 }
 
 const KEY = 'hikeout.save.v1';
 
 const fresh = (): SaveData => ({
   v: 1, levels: {}, boat: 'optimist', muted: false, quality: 'auto', seenBoats: ['optimist'], seenVenues: ['lake'],
+  ghost: true, minimap: true,
 });
 
 class SaveStore {

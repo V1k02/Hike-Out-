@@ -15,4 +15,6 @@ export interface Ctx {
   toTitle(): void;
   toMap(focusLevel?: string): void;
   toGame(levelId: string): void;
+  /** Apply a graphics quality setting now. */
+  setQuality(q: 'auto' | 'high' | 'low'): void;
 }

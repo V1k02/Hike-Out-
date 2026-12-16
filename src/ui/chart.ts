@@ -62,7 +62,10 @@ export class Chart {
   private boatsEl!: HTMLDivElement;
   private info!: HTMLDivElement;
 
-  constructor(onPlay: (id: string) => void, onBack: () => void, focus?: string) {
+  private onSettings?: () => void;
+
+  constructor(onPlay: (id: string) => void, onBack: () => void, focus?: string, onSettings?: () => void) {
+    this.onSettings = onSettings;
     this.onPlay = onPlay;
     this.onBack = onBack;
     this.focus = focus;
@@ -184,7 +187,9 @@ export class Chart {
 
     // top bar
     const total = h('div', { class: 'card total', html: `${STAR_SVG(true, 24)}<span>${save.totalStars} / 60</span>` });
-    const top = h('div', { class: 'topbar' }, iconButton(ICONS.back, () => { audio.click(); this.onBack(); }, 'Back'), total);
+    const right = h('div', { class: 'tb-right' }, total);
+    if (this.onSettings) right.append(iconButton(ICONS.gear, () => { audio.click(); this.onSettings?.(); }, 'Settings'));
+    const top = h('div', { class: 'topbar' }, iconButton(ICONS.back, () => { audio.click(); this.onBack(); }, 'Back'), right);
     this.el.append(top);
 
     // boats

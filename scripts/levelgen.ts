@@ -200,7 +200,8 @@ const lake: LevelData[] = [];
     courseName: 'Slalom',
     laylines: true,
     tips: [
-      'After GO, cross the dashed START line, then follow the course board.',
+      'START SEQUENCE: you get 15 seconds. Be just BEHIND the dashed start line at GO, then cross it at full speed.',
+      'Over the line before GO? You are OCS (over early): go back behind the line and cross again.',
       'PORT rounding: keep the buoy on your LEFT. STARBOARD: keep it on your RIGHT. The arrow at each buoy shows the way.',
       'Mark 1 is upwind: zig-zag up to it, using the dashed laylines to know when to tack.',
       'Finish through the green line on the left.',
@@ -250,6 +251,7 @@ const lake: LevelData[] = [];
     goalPlace: 2,
     tips: [
       'Your first race! Finish in the TOP TWO for the race star.',
+      'RIGHT OF WAY: a boat on STARBOARD tack (wind over its right side) has right of way over PORT tack. Hit a boat you should have avoided and you owe 2 penalty turns.',
       'Up to mark 1, then down through the GATE — sail between the two buoys — back up to 1 and finish through the start line.',
       'The small map (top right) shows the whole course. Tap it to hide.',
     ],

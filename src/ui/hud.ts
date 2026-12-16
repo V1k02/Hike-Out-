@@ -26,6 +26,13 @@ export interface HudState {
   hiking: number;
   /** 0..1 reaching power zone with good trim. */
   power: number;
+  /** Start sequence running: `time` is negative (seconds to GO). */
+  pre?: boolean;
+  /** Over the start line: early before GO, or OCS after it. */
+  over?: 'early' | 'ocs' | null;
+  /** Penalty turns owed and progress 0..1 of the one in hand. */
+  owed?: number;
+  turnProg?: number;
 }
 
 const arc = (r: number, a0: number, a1: number) => {
@@ -62,10 +69,15 @@ export class Hud {
   private toasts: HTMLDivElement;
   private coach: HTMLDivElement;
   private countdown: HTMLDivElement;
+  private timerCard!: HTMLDivElement;
+  private overEl: HTMLDivElement;
+  private penCard: HTMLDivElement;
+  private penRing: SVGCircleElement;
+  private penText: HTMLSpanElement;
   offscreen: HTMLDivElement;
   private offArrow: HTMLDivElement;
   private offDist: HTMLDivElement;
-  private last = { time: '', pen: '', pips: '', place: '', speed: '', kn: '', noGo: -1 };
+  private last = { time: '', pen: '', pips: '', place: '', speed: '', kn: '', noGo: -1, over: '' };
   private coachTimer = 0;
   muteBtn: HTMLButtonElement;
 
@@ -131,12 +143,19 @@ export class Hud {
     this.offDist = h('div', { class: 'dist' });
     this.offscreen = h('div', { class: 'offscreen' }, this.offArrow, this.offDist);
 
+    this.overEl = h('div', { class: 'card flag over hidden' });
+    this.penCard = h('div', { class: 'card flag penturn hidden', html: `<svg viewBox="-20 -20 40 40"><circle r="15" fill="none" stroke="#f3d6cc" stroke-width="6"/><circle class="ring" r="15" fill="none" stroke="#ff7a45" stroke-width="6" stroke-linecap="round" transform="rotate(-90)" stroke-dasharray="94.25" stroke-dashoffset="94.25"/><path d="M-5 -6 A8 8 0 1 0 6 -4" fill="none" stroke="#12455c" stroke-width="2.6" stroke-linecap="round"/><path d="M2 -9 L7 -4 L1 -1" fill="none" stroke="#12455c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` });
+    this.penRing = this.penCard.querySelector('.ring') as SVGCircleElement;
+    this.penText = h('span', {});
+    this.penCard.append(this.penText);
     this.muteBtn = iconButton(opts.muted ? ICONS.mute : ICONS.sound, opts.onMute, 'Sound');
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'tl' },
-        h('div', { class: 'card timer' }, this.timeNum, this.pen),
+        (this.timerCard = h('div', { class: 'card timer' }, this.timeNum, this.pen)),
         h('div', { class: 'card progress' }, h('span', {}, opts.progressLabel ?? 'Course'), this.pips),
         this.placeEl,
+        this.overEl,
+        this.penCard,
       ),
       h('div', { class: 'tr' }, this.muteBtn, iconButton(ICONS.pause, opts.onPause, 'Pause')),
       h('div', { class: 'bl' },
@@ -153,7 +172,24 @@ export class Hud {
   }
 
   update(s: HudState, dt: number) {
-    const t = formatTime(s.time + s.penalty);
+    const t = s.pre ? `−${formatTime(Math.max(0, -s.time))}` : formatTime(s.time + s.penalty);
+    this.timerCard.classList.toggle('pre', !!s.pre);
+    const over = s.over ?? null;
+    const overKey = over ?? '';
+    if (overKey !== this.last.over) {
+      this.last.over = overKey;
+      this.overEl.classList.toggle('hidden', !over);
+      this.overEl.innerHTML = over === 'early'
+        ? '<b>Over the line!</b><span>Get back behind it before GO</span>'
+        : over === 'ocs' ? '<b>OCS — over early</b><span>Go back behind the start line, then start</span>' : '';
+    }
+    const owed = s.owed ?? 0;
+    this.penCard.classList.toggle('hidden', owed <= 0);
+    if (owed > 0) {
+      const txt = `${owed} penalty turn${owed > 1 ? 's' : ''}`;
+      if (this.penText.textContent !== txt) this.penText.textContent = txt;
+      this.penRing.setAttribute('stroke-dashoffset', (94.25 * (1 - (s.turnProg ?? 0))).toFixed(1));
+    }
     if (t !== this.last.time) { this.timeNum.textContent = t; this.last.time = t; }
     const pen = s.penalty > 0 ? `+${s.penalty.toFixed(0)}s` : '';
     if (pen !== this.last.pen) { this.pen.textContent = pen; this.last.pen = pen; }

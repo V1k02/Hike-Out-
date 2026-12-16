@@ -1,9 +1,9 @@
 import { Container, Text, type Application } from 'pixi.js';
-import { WIND, type BoatId } from '../config';
-import { clamp } from '../core/math';
+import { BOATS, WIND, type BoatId } from '../config';
+import { clamp, formatTime } from '../core/math';
 import type { LevelData } from '../levels/types';
 import { VENUES, type Venue } from '../levels/venues';
-import type { BoatInput } from '../physics/boat';
+import { BoatSim, type BoatInput } from '../physics/boat';
 import { BoatView } from '../render/boatView';
 import { Camera } from '../render/camera';
 import { CourseView } from '../render/courseView';
@@ -14,6 +14,7 @@ import { ParticleLayer } from '../render/particles';
 import { getTextures } from '../render/textures';
 import { WaterLayer } from '../render/water';
 import { WakeTrail } from '../render/wakeTrail';
+import { GhostPlayer, type GhostData } from './ghost';
 import { Race, type Entrant, type RaceEvent } from './race';
 
 /** A playable/renderable level: the race simulation plus every visual layer. */
@@ -30,6 +31,9 @@ export class World {
   land: LandView;
   courseView: CourseView;
   boatViews: BoatView[] = [];
+  private boatsLayer = new Container();
+  private ghost: { player: GhostPlayer; boat: BoatSim; view: BoatView } | null = null;
+  private labels: { e: Entrant; t: Text; owed: number; ocs: boolean }[] = [];
   wake = new ParticleLayer(300);
   trail = new WakeTrail();
   spray = new ParticleLayer(300);
@@ -57,7 +61,7 @@ export class World {
     this.courseView = new CourseView(this.race.course, pal);
     this.water.setMarks(this.courseView.foamPoints());
 
-    const boats = new Container();
+    const boats = this.boatsLayer;
     for (const e of this.race.entrants) {
       const v = new BoatView(e.boat, e.sailColor, pal);
       if (!e.isPlayer) {
@@ -69,6 +73,7 @@ export class World {
         t.anchor.set(0.5);
         t.alpha = 0.8;
         v.setLabel(t);
+        this.labels.push({ e, t, owed: 0, ocs: false });
       }
       this.boatViews.push(v);
       boats.addChild(v.container);
@@ -239,6 +244,23 @@ export class World {
     this.currentFx.update(dt);
     const wt = { x: env.wind.towardX, y: env.wind.towardY };
     for (const v of this.boatViews) v.update(time, wt);
+    if (this.ghost) {
+      const g = this.ghost;
+      const on = g.player.apply(this.race.clock, g.boat);
+      g.boat.windSpeed = env.wind.baseSpeed;
+      // fade out once the ghost has finished
+      g.view.container.alpha = on ? 0.42 : Math.max(0, g.view.container.alpha - dt * 0.8);
+      if (g.view.container.alpha > 0) g.view.update(time, wt);
+    }
+    for (const L of this.labels) {
+      // show rivals' penalties: owed turns, or over the line early
+      const owed = L.e.owed, ocs = L.e.tracker.ocs;
+      if (owed !== L.owed || ocs !== L.ocs) {
+        L.owed = owed; L.ocs = ocs;
+        L.t.text = L.e.name + (owed > 0 ? ` ↻${owed}` : '') + (ocs ? ' OCS' : '');
+        L.t.style.fill = owed > 0 || ocs ? 0xffb199 : 0xffffff;
+      }
+    }
     const p = this.race.player ?? this.follow;
     const tr = p?.tracker;
     this.courseView.update(
@@ -247,6 +269,40 @@ export class World {
       p ? { x: p.boat.x, y: p.boat.y } : null,
     );
     this.lighting.update(dt, this.w, this.h, cam.viewX, cam.viewY, cam.zoom, time, env.wind.towardX, env.wind.towardY, env.wind.baseSpeed);
+  }
+
+  /** Show a translucent replay of a previous run, driven by the race clock. */
+  setGhost(data: GhostData) {
+    const cfg = BOATS[data.boat] ?? BOATS.optimist;
+    const boat = new BoatSim(cfg, 0, 0, 0);
+    boat.luff = 0.05; boat.trimEff = 1;
+    const player = new GhostPlayer(data);
+    player.apply(this.race.clock, boat);
+    const view = new BoatView(boat, 0xffffff, this.venue.palette);
+    const t = new Text({
+      text: `Best ${formatTime(data.time)}`,
+      style: { fontFamily: 'Fredoka, Nunito, sans-serif', fontSize: 13, fontWeight: '600', fill: 0xffffff, stroke: { color: 0x0b1a26, width: 3, join: 'round' } },
+      resolution: 2,
+    });
+    t.anchor.set(0.5);
+    view.setLabel(t);
+    view.container.alpha = 0.42;
+    this.boatsLayer.addChildAt(view.container, 0);
+    this.ghost = { player, boat, view };
+  }
+
+  /** Ghost position for the minimap, if it is still sailing. */
+  ghostPos() {
+    const g = this.ghost;
+    return g && g.view.container.visible && !g.player.done ? { x: g.boat.x, y: g.boat.y } : null;
+  }
+
+  setGhostVisible(v: boolean) {
+    if (this.ghost) this.ghost.view.container.visible = v;
+  }
+
+  get hasGhost() {
+    return !!this.ghost;
   }
 
   /** World → screen coordinates. */

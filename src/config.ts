@@ -250,13 +250,26 @@ export const CAMERA = {
 };
 
 export const RACE = {
-  countdown: 3,
+  /** Start sequence length (s): boats sail freely, then must be behind the line at GO. */
+  countdown: 15,
+  /** Boats begin this far behind the start line. */
+  startBack: 230,
   /** Distance from mark centre that counts as a touch (added to boat radius). */
   markRadius: 11,
   /** A rounding must happen within this distance of the mark. */
   roundingRadius: 340,
   /** Time-star threshold as multiple of par (1.0 = par). */
   parFactor: 1.0,
+};
+
+/** Right-of-way fouls. */
+export const PENALTY = {
+  /** Full turns owed by the boat at fault (rule 44.2: two turns). */
+  turns: 2,
+  /** Time added per turn still owed at the finish (s). */
+  unservedTime: 15,
+  /** Closing speed (units/s) for contact to count as a collision. */
+  minClosing: 25,
 };
 
 /** Total stars needed to unlock each venue. */
