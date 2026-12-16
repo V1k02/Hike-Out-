@@ -17,7 +17,7 @@ export class TitleScene implements Scene {
   }
 
   enter() {
-    const level = levelById('lake-3')!;
+    const level = levelById('lake-5')!;
     this.world = new World(this.ctx.app, { ...level, laylines: false }, 'optimist', { aiPlayer: true, countdown: false });
     this.world.camera.zoomMul = 1.1;
     this.ctx.app.stage.addChild(this.world.root);

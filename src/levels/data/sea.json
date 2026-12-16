@@ -5,7 +5,7 @@
    "id": "sea-1",
    "venue": "sea",
    "seed": 3017,
-   "par": 41,
+   "par": 43,
    "name": "Swell",
    "blurb": "Surf the waves downwind.",
    "bounds": [
@@ -103,14 +103,14 @@
    "id": "sea-2",
    "venue": "sea",
    "seed": 3034,
-   "par": 50,
+   "par": 93,
    "name": "Gust Lines",
-   "blurb": "Strong, frequent gusts. Ease, hike, survive.",
+   "blurb": "Strong, frequent gusts on a windward–leeward. Ease, hike, survive.",
    "bounds": [
-    -1100,
-    -1500,
-    2200,
-    2100
+    -840,
+    -1650,
+    1680,
+    2360
    ],
    "wind": {
     "from": 0,
@@ -127,19 +127,19 @@
     {
      "pts": [
       -882,
-      -1043,
+      -1093,
       -910,
-      -1104,
+      -1154,
       -858,
-      -1176,
+      -1226,
       -778,
-      -1185,
+      -1235,
       -744,
-      -1130,
+      -1180,
       -761,
-      -1064,
+      -1114,
       -824,
-      -1007
+      -1057
      ],
      "kind": "rock",
      "trees": 1
@@ -147,38 +147,54 @@
    ],
    "start": {
     "a": [
-     250,
+     240,
      0
     ],
     "b": [
-     -250,
+     -240,
      0
     ]
+   },
+   "boat": {
+    "x": -60,
+    "y": 110,
+    "heading": 310
    },
    "marks": [
     {
      "x": 0,
-     "y": -1100,
-     "round": "port"
+     "y": -1050,
+     "round": "port",
+     "label": "1"
+    },
+    {
+     "x": -125,
+     "y": -240,
+     "round": "port",
+     "gate": [
+      125,
+      -240
+     ],
+     "label": "2"
     },
     {
      "x": 0,
-     "y": -200,
-     "round": "port"
+     "y": -1050,
+     "round": "port",
+     "label": "1"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 110,
-    "heading": 310
-   },
-   "laylines": false
+   "courseName": "Windward–Leeward",
+   "laylines": false,
+   "tips": [
+    "Look upwind for dark patches: steer into gusts on the beat, ride them downwind."
+   ]
   },
   {
    "id": "sea-3",
    "venue": "sea",
    "seed": 3051,
-   "par": 77,
+   "par": 84,
    "name": "Rocky Passage",
    "blurb": "Weave through the skerries.",
    "bounds": [
@@ -324,14 +340,14 @@
    "id": "sea-4",
    "venue": "sea",
    "seed": 3068,
-   "par": 75,
-   "name": "Long Reach",
-   "blurb": "Big triangle, big waves.",
+   "par": 97,
+   "name": "Outer Loop",
+   "blurb": "Olympic trapezoid, outer loop. Long reaches in big waves.",
    "bounds": [
-    -1400,
-    -1500,
-    2900,
-    2100
+    -1193,
+    -1630,
+    2152,
+    2337
    ],
    "wind": {
     "from": 20,
@@ -339,7 +355,7 @@
     "shiftAmp": 8,
     "shiftPeriod": 40,
     "gusts": {
-     "strength": 0.7,
+     "strength": 0.66,
      "interval": 5.5
     }
    },
@@ -347,42 +363,42 @@
    "land": [
     {
      "pts": [
-      -1063,
-      -290,
-      -1152,
-      -334,
-      -1099,
-      -457,
-      -1016,
-      -526,
-      -913,
-      -552,
-      -874,
-      -454,
-      -912,
-      -350,
-      -983,
-      -268
+      -1094,
+      -1291,
+      -1168,
+      -1328,
+      -1126,
+      -1427,
+      -1057,
+      -1483,
+      -973,
+      -1503,
+      -939,
+      -1423,
+      -970,
+      -1338,
+      -1028,
+      -1272
      ],
      "kind": "rock",
      "trees": 1
     },
     {
      "pts": [
-      1125,
-      -1040,
-      1039,
-      -1056,
-      1007,
-      -1155,
-      1053,
-      -1220,
-      1117,
-      -1263,
-      1193,
-      -1200,
-      1193,
-      -1093
+      834,
+      617,
+      748,
+      601,
+      716,
+      502,
+      762,
+      437,
+      826,
+      394,
+      902,
+      457,
+      902,
+      564
      ],
      "kind": "rock",
      "trees": 1
@@ -390,50 +406,84 @@
    ],
    "start": {
     "a": [
-     260,
-     150
+     282,
+     103
     ],
     "b": [
-     -260,
-     150
+     -150,
+     -55
+    ]
+   },
+   "boat": {
+    "x": -28,
+    "y": 107,
+    "heading": 330
+   },
+   "finish": {
+    "a": [
+     -274,
+     -167
+    ],
+    "b": [
+     -188,
+     -404
     ]
    },
    "marks": [
     {
-     "x": -120,
-     "y": -1150,
-     "round": "port"
+     "x": 359,
+     "y": -987,
+     "round": "port",
+     "label": "1"
     },
     {
-     "x": 950,
-     "y": -450,
-     "round": "port"
+     "x": -251,
+     "y": -1030,
+     "round": "port",
+     "label": "2"
     },
     {
-     "x": -100,
-     "y": -150,
-     "round": "port"
+     "x": -593,
+     "y": -439,
+     "round": "port",
+     "gate": [
+      -368,
+      -357
+     ],
+     "label": "3"
+    },
+    {
+     "x": -251,
+     "y": -1030,
+     "round": "port",
+     "label": "2"
+    },
+    {
+     "x": -368,
+     "y": -357,
+     "round": "port",
+     "label": "3p"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 260,
-    "heading": 70
-   },
-   "laylines": false
+   "courseName": "Trapezoid · Outer loop",
+   "laylines": false,
+   "tips": [
+    "Trapezoid, outer loop: up to 1, reach to 2, down through gate 3, back up to 2, round 3p, then reach to the finish.",
+    "The reach from 1 to 2 is in the power zone: trim hard and hike!"
+   ]
   },
   {
    "id": "sea-5",
    "venue": "sea",
    "seed": 3085,
-   "par": 93,
-   "name": "Offshore",
-   "blurb": "Two laps in a building sea.",
+   "par": 96,
+   "name": "Inner Loop",
+   "blurb": "Trapezoid, inner loop, against two rivals in a building sea.",
    "bounds": [
-    -1100,
-    -1600,
-    2200,
-    2200
+    -1188,
+    -1650,
+    2088,
+    2360
    ],
    "wind": {
     "from": 0,
@@ -441,7 +491,7 @@
     "shiftAmp": 9,
     "shiftPeriod": 34,
     "gusts": {
-     "strength": 0.78,
+     "strength": 0.75,
      "interval": 5
     }
    },
@@ -449,42 +499,42 @@
    "land": [
     {
      "pts": [
-      -661,
-      -446,
-      -732,
-      -401,
-      -823,
-      -406,
-      -879,
-      -473,
-      -896,
-      -552,
-      -829,
-      -601,
-      -732,
-      -606,
-      -687,
-      -526
+      -939,
+      -1381,
+      -1004,
+      -1340,
+      -1087,
+      -1345,
+      -1139,
+      -1406,
+      -1154,
+      -1478,
+      -1093,
+      -1521,
+      -1005,
+      -1525,
+      -963,
+      -1452
      ],
      "kind": "rock",
      "trees": 1
     },
     {
      "pts": [
-      704,
-      -1167,
-      666,
-      -1232,
-      698,
-      -1323,
-      785,
-      -1358,
-      844,
-      -1309,
-      841,
-      -1224,
-      779,
-      -1155
+      684,
+      -1307,
+      646,
+      -1372,
+      678,
+      -1463,
+      765,
+      -1498,
+      824,
+      -1449,
+      821,
+      -1364,
+      759,
+      -1295
      ],
      "kind": "rock",
      "trees": 1
@@ -492,37 +542,75 @@
    ],
    "start": {
     "a": [
-     250,
+     300,
      0
     ],
     "b": [
-     -250,
+     -160,
      0
+    ]
+   },
+   "boat": {
+    "x": 10,
+    "y": 110,
+    "heading": 310
+   },
+   "finish": {
+    "a": [
+     -315,
+     -63
+    ],
+    "b": [
+     -315,
+     -315
     ]
    },
    "marks": [
     {
      "x": 0,
-     "y": -1100,
-     "round": "port"
+     "y": -1050,
+     "round": "port",
+     "label": "1"
     },
     {
-     "x": 40,
-     "y": -200,
-     "round": "port"
+     "x": -120,
+     "y": -252,
+     "round": "port",
+     "gate": [
+      120,
+      -252
+     ],
+     "label": "4"
     },
     {
      "x": 0,
-     "y": -1100,
-     "round": "port"
+     "y": -1050,
+     "round": "port",
+     "label": "1"
+    },
+    {
+     "x": -588,
+     "y": -882,
+     "round": "port",
+     "label": "2"
+    },
+    {
+     "x": -468,
+     "y": -210,
+     "round": "port",
+     "label": "3p"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 110,
-    "heading": 310
-   },
-   "laylines": false
+   "courseName": "Trapezoid · Inner loop",
+   "laylines": false,
+   "rivals": 2,
+   "rivalSkill": [
+    0.72,
+    0.86
+   ],
+   "tips": [
+    "Trapezoid, inner loop: up to 1, down through gate 4, back up to 1, reach to 2, down to 3p, then reach to the finish."
+   ]
   }
  ]
 }

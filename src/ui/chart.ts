@@ -239,7 +239,9 @@ export class Chart {
     const close = iconButton(ICONS.close, () => this.closeCard(), 'Close');
     close.classList.add('close');
     const feats: string[] = [];
-    if (level.wind.gusts) feats.push('💨 Gusts');
+    if (level.objective) feats.push(`🎯 ${level.objective.count} ${level.objective.kind}`);
+    if (level.courseName) feats.push(`🚩 ${level.courseName}`);
+    if (level.wind.gusts) feats.push(level.wind.gusts.strength !== undefined && level.wind.gusts.strength < 0.35 ? '💨 Light puffs' : '💨 Gusts');
     if (level.wind.shiftAmp && level.wind.shiftAmp >= 8) feats.push('↻ Wind shifts');
     if (level.current?.length) feats.push('〰 Current');
     if (level.waves) feats.push('🌊 Swell');
@@ -251,7 +253,7 @@ export class Chart {
       h('p', {}, level.blurb ?? ''),
       h('div', { class: 'stats' },
         h('span', { class: 'chip', html: stars }),
-        h('span', { class: 'chip' }, level.rivals ? '🏁 Win for ★' : `⏱ Par ${formatTime(level.par)}`),
+        h('span', { class: 'chip' }, level.rivals ? (level.goalPlace && level.goalPlace > 1 ? `🏁 Top ${level.goalPlace} for ★` : '🏁 Win for ★') : `⏱ Par ${formatTime(level.par)}`),
         rec ? h('span', { class: 'chip' }, `Best ${formatTime(rec.best)}`) : null,
         ...feats.map((f) => h('span', { class: 'chip' }, f)),
       ),

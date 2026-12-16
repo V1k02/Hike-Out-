@@ -3,6 +3,7 @@ import { audio } from '../core/audio';
 import { formatTime } from '../core/math';
 import type { LevelData, VenueId } from '../levels/types';
 import { VENUES } from '../levels/venues';
+import { courseBoard } from './courseMap';
 import { h, ICONS, STAR_SVG } from './dom';
 
 const btn = (label: string, icon: string, cls: string, onClick: () => void) => {
@@ -23,22 +24,32 @@ export function introOverlay(level: LevelData, boat: BoatId, isTouch: boolean, o
       t.replace('Steer with A / D (or ← →). Drag on the left side on touch screens.', 'Steer by dragging left/right anywhere on the left side of the screen.')
         .replace('Trim with W / S (or ↑ ↓)', 'Trim with the slider on the right')
         .replace('Hold SPACE to HIKE OUT', 'Hold the HIKE button to hike out')
-        .replace(' (S / ↓)', ''),
+        .replace(' (S / ↓)', '')
+        .replace(/W \/ S|\(W\)|\(S\)/g, 'the sheet slider')
+        .replace('A / D', 'the steering drag'),
     );
   }
-  const list = h('ul', {}, ...tips.map((t) => h('li', { html: fmtKeys(t) })));
+  const list = h('ul', {}, ...tips.map((t) => h('li', {}, h('span', { html: fmtKeys(t) }))));
+  const o = level.objective;
+  const goal = level.goalPlace && level.goalPlace > 1 ? `Top ${level.goalPlace} of ${(level.rivals ?? 0) + 1}` : `Beat ${level.rivals} rival${level.rivals === 1 ? '' : 's'}`;
   const meta = h('div', { class: 'meta' },
     h('span', { class: 'chip' }, `⛵ ${BOATS[boat].name}`),
-    h('span', { class: 'chip' }, level.rivals ? `🏁 Beat ${level.rivals} rivals` : `⏱ Par ${formatTime(level.par)}`),
-    h('span', { class: 'chip' }, `◎ ${level.marks.length} mark${level.marks.length > 1 ? 's' : ''}`),
+    o ? h('span', { class: 'chip goal' }, `🎯 ${o.count} ${o.kind}`) : null,
+    h('span', { class: 'chip' }, level.rivals ? `🏁 ${goal}` : `⏱ Par ${formatTime(level.par)}`),
+    !o ? h('span', { class: 'chip' }, `◎ ${level.marks.length} leg${level.marks.length === 0 ? '' : 's'} + finish`) : null,
   );
   const go = btn(isTouch ? 'Tap to start' : 'Ready  (Space)', ICONS.play, '', onGo);
   const panel = h('div', { class: 'panel intro' },
-    h('div', { class: 'venue' }, `${v.name} · ${idx}/5`),
-    h('h2', {}, level.name),
-    h('div', { class: 'sub' }, level.blurb ?? ''),
-    tips.length ? list : null,
-    meta,
+    h('div', { class: 'cols' },
+      h('div', { class: 'col' },
+        h('div', { class: 'venue' }, `${v.name} · ${idx}/5`),
+        h('h2', {}, level.name),
+        h('div', { class: 'sub' }, level.blurb ?? ''),
+        tips.length ? list : null,
+        meta,
+      ),
+      courseBoard(level),
+    ),
     h('div', { class: 'row' }, go),
   );
   return h('div', { class: 'overlay clear' }, panel);

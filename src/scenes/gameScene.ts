@@ -11,6 +11,7 @@ import { h, uiRoot } from '../ui/dom';
 import { Hud } from '../ui/hud';
 import { introOverlay, pauseOverlay, resultsOverlay } from '../ui/screens';
 import { TouchControls } from '../ui/touch';
+import { MiniMap } from '../ui/courseMap';
 import type { Ctx, Scene } from './scene';
 
 type State = 'intro' | 'race' | 'paused' | 'finishing' | 'results';
@@ -35,6 +36,10 @@ export class GameScene implements Scene {
   private gustWarned = false;
   private lastGo = 0;
   private coach: boolean;
+  private minimap: MiniMap | null = null;
+  private steerHardT = 0;
+  private powerT = 0;
+  private raceT = 0;
   private onHide = () => { if (document.hidden) this.pause(); };
 
   constructor(ctx: Ctx, level: LevelData) {
@@ -57,10 +62,17 @@ export class GameScene implements Scene {
       onPause: () => this.pause(),
       onMute: () => this.toggleMute(),
       muted: audio.muted,
-      total: this.level.marks.length,
+      total: this.level.objective?.count ?? this.level.marks.length,
       rivals: this.level.rivals ?? 0,
+      progressLabel: this.level.objective ? (this.level.objective.kind === 'tacks' ? 'Tacks' : 'Gybes') : 'Course',
+      finishPip: !this.level.objective,
     });
     this.root.append(this.hud.el);
+    if (!this.level.objective) {
+      const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+      this.minimap = new MiniMap(this.level, this.world.race.entrants.map((e) => ({ color: hex(e.sailColor), player: e.isPlayer })));
+      this.hud.el.append(this.minimap.el);
+    }
     if (input.isTouch) {
       document.body.classList.add('is-touch');
       this.touch = new TouchControls(input);
@@ -160,6 +172,19 @@ export class GameScene implements Scene {
     for (const ev of events) {
       if (ev.kind === 'tick') { this.hud.showCount(String(ev.n)); audio.tick(ev.n); }
       else if (ev.kind === 'go') { this.hud.showCount('GO!'); audio.horn(); this.lastGo = this.world.time; }
+      else if (ev.kind === 'objectiveTooSoon') {
+        this.hint('toosoon', 'Too quick! <b>Settle on the new course</b> for a couple of seconds before the next one — that one didn’t count.', 4, 6);
+      }
+      else if (ev.kind === 'objective') {
+        const word = this.level.objective!.kind === 'tacks' ? 'Tack' : 'Gybe';
+        this.hud.toast(`${word} ${ev.n}/${ev.total} ✓`, 'good');
+        audio.chime();
+        if (ev.n === 1 && ev.total > 1) {
+          this.hint('drill1', word === 'Tack'
+            ? 'Nice tack! Now <b>build speed</b> before the next one — a fast boat turns through the wind quickly.'
+            : 'Nice gybe! Bear away onto a run again, then gybe back.', 5, 999);
+        }
+      }
       else if (ev.kind === 'course') {
         if (ev.who !== player) continue;
         const e = ev.ev;
@@ -190,6 +215,9 @@ export class GameScene implements Scene {
           case 'boomCross': audio.sailSnap(e.power ?? 0.4); break;
           case 'gybe':
             audio.sailSnap(0.6 + (e.power ?? 0));
+            if (this.level.objective?.kind === 'gybes' && (e.mag ?? 0) > 0.8) {
+              this.hint('rough', 'Big swing! <b>Pull the sheet in a little</b> just before you gybe, then ease out again after.', 5, 8);
+            }
             if ((e.power ?? 0) > 0.25) this.hud.toast('Crash gybe!', 'bad', 1200);
             break;
           case 'capsize':
@@ -207,6 +235,13 @@ export class GameScene implements Scene {
 
     // coaching & warnings
     if (this.state === 'race' && race.phase === 'racing' && !b.capsized) {
+      this.raceT += dt;
+      this.drillCoach();
+      // trying to turn with no speed
+      this.steerHardT = Math.abs(bi.steer) > 0.7 && b.turnAuthority < 0.45 && b.atwa < b.noGo + 12 * DEG ? this.steerHardT + dt : 0;
+      if (this.steerHardT > 1.0) this.hint('slowturn', 'Too slow to turn! The rudder needs water flowing past it — <b>bear away and build speed</b>, then tack.', 4, 12);
+      this.powerT = b.power > 0.7 ? this.powerT + dt : 0;
+      if (this.coach && this.powerT > 1.5) this.hint('power', '<b>Power zone!</b> Sailing across the wind (a reach) is the fastest point of sail.', 4, 9999);
       const inIrons = b.atwa < b.noGo && b.speed < 30;
       this.ironsT = inIrons ? this.ironsT + dt : 0;
       if (this.ironsT > 1.6) this.hint('irons', "You're <b>in irons</b> (pointing into the wind). Steer away from the wind to fill the sail.", 4, 10);
@@ -235,8 +270,8 @@ export class GameScene implements Scene {
     this.hud.update({
       time: tr.finished ? tr.finishTime - tr.penalty : race.time,
       penalty: tr.penalty,
-      next: tr.next,
-      total: tr.total,
+      next: this.level.objective ? race.objectiveDone : tr.next,
+      total: this.level.objective ? this.level.objective.count : tr.total,
       started: tr.started,
       onFinish: tr.onFinishLeg,
       place: player.place,
@@ -255,6 +290,7 @@ export class GameScene implements Scene {
       tight: b.tight,
       stamina: b.stamina,
       hiking: b.hiking,
+      power: b.power,
     }, dt);
     this.touch?.update(b.sheet, opt, win);
 
@@ -264,7 +300,8 @@ export class GameScene implements Scene {
     const W = this.ctx.app.screen.width, H = this.ctx.app.screen.height;
     const m = 56;
     const off = sp.x < m || sp.y < m + 40 || sp.x > W - m || sp.y > H - m - 90;
-    if (off && !tr.finished && this.state !== 'intro') {
+    this.minimap?.update(race.entrants.map((e) => e.boat), tr.finished ? null : tgt, w.from);
+    if (off && !tr.finished && this.state !== 'intro' && !this.level.objective) {
       const cx = W / 2, cy = H / 2;
       const dx = sp.x - cx, dy = sp.y - cy;
       const s = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), (H / 2 - m - 70) / Math.abs(dy || 1e-6));
@@ -282,6 +319,21 @@ export class GameScene implements Scene {
     });
   }
 
+  private drillCoach() {
+    const o = this.level.objective;
+    if (!o) return;
+    if (this.raceT > 0.6 && this.world.race.objectiveDone === 0) {
+      if (o.kind === 'tacks') this.hint('drill0', 'Steer <b>toward the wind</b> and keep turning until the bow passes through it and the sail fills on the <b>other side</b>. That is a tack!', 7, 18);
+      else this.hint('drill0', 'Turn <b>away from the wind</b> until it is behind you, then keep turning so the <b>stern</b> passes through the wind — the boom swings across. That is a gybe!', 7, 18);
+    }
+    if (this.world.race.stalls > this.stallsSeen) {
+      this.stallsSeen = this.world.race.stalls;
+      this.hint('stall', 'Stalled <b>in irons</b> — you ran out of speed halfway through. Bear away, let her pick up speed, then try again.', 5, 4);
+    }
+  }
+
+  private stallsSeen = 0;
+
   private showResults() {
     this.state = 'results';
     const race = this.world.race;
@@ -289,15 +341,17 @@ export class GameScene implements Scene {
     const tr = p.tracker;
     const time = tr.finishTime;
     const rivals = this.level.rivals ?? 0;
+    const goal = this.level.goalPlace ?? 1;
+    const o = this.level.objective;
     const flags: [boolean, boolean, boolean] = [
-      rivals ? p.place === 1 : time <= this.level.par,
+      rivals ? p.place <= goal : time <= this.level.par,
       tr.capsizes === 0,
-      tr.markHits === 0,
+      o ? (o.kind === 'tacks' ? race.stalls === 0 : race.roughGybes === 0) : tr.markHits === 0,
     ];
     const labels: [string, string, string] = [
-      rivals ? 'Win the race' : `Under ${Math.floor(this.level.par / 60)}:${String(Math.floor(this.level.par % 60)).padStart(2, '0')}`,
+      rivals ? (goal > 1 ? `Finish top ${goal}` : 'Win the race') : `Under ${Math.floor(this.level.par / 60)}:${String(Math.floor(this.level.par % 60)).padStart(2, '0')}`,
       'No capsize',
-      'Clean roundings',
+      o ? (o.kind === 'tacks' ? 'No stalls in irons' : 'Controlled gybes') : 'Clean roundings',
     ];
     const res = save.record(this.level.id, flags, time);
     const nx = nextLevel(this.level.id);

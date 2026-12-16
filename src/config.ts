@@ -23,7 +23,7 @@ export interface BoatConfig {
   decel: number;
   /** Max turn rate at good speed (deg/s). */
   turnRate: number;
-  /** Fraction of turn rate available when stopped (so you can always escape irons). */
+  /** Fraction of turn rate available when stopped (so you can always escape irons, slowly). */
   minTurn: number;
   /** How fast the rudder follows input (1/s) — higher = twitchier. */
   rudderResponse: number;
@@ -59,14 +59,14 @@ export const BOATS: Record<BoatId, BoatConfig> = {
     name: 'Optimist',
     blurb: 'Forgiving little pram. Hard to capsize, wide trim window.',
     polar: [
-      [0, 0], [40, 0], [44, 0.32], [52, 0.6], [65, 0.82], [90, 1.0],
-      [115, 0.97], [140, 0.86], [165, 0.76], [180, 0.72],
+      [0, 0], [40, 0], [44, 0.3], [52, 0.52], [65, 0.74], [80, 0.93], [95, 1.0],
+      [112, 0.97], [130, 0.84], [150, 0.74], [170, 0.68], [180, 0.66],
     ],
     maxSpeed: 132,
     accel: 0.8,
     decel: 0.42,
     turnRate: 105,
-    minTurn: 0.45,
+    minTurn: 0.25,
     rudderResponse: 6,
     turnDrag: 0.16,
     trimWidth: 24,
@@ -89,14 +89,14 @@ export const BOATS: Record<BoatId, BoatConfig> = {
     name: 'Laser',
     blurb: 'Single-hander. Faster and twitchier — hike hard in gusts.',
     polar: [
-      [0, 0], [41, 0], [45, 0.36], [55, 0.68], [70, 0.88], [95, 1.0],
-      [120, 0.98], [145, 0.88], [165, 0.78], [180, 0.73],
+      [0, 0], [41, 0], [45, 0.34], [55, 0.6], [70, 0.82], [85, 0.96], [100, 1.0],
+      [118, 0.96], [140, 0.82], [160, 0.74], [180, 0.69],
     ],
     maxSpeed: 172,
     accel: 0.95,
     decel: 0.36,
     turnRate: 125,
-    minTurn: 0.38,
+    minTurn: 0.15,
     rudderResponse: 10,
     turnDrag: 0.2,
     trimWidth: 17,
@@ -119,14 +119,14 @@ export const BOATS: Record<BoatId, BoatConfig> = {
     name: '420',
     blurb: 'Two-person racer. Fastest of all, but the trim window is tiny.',
     polar: [
-      [0, 0], [39, 0], [43, 0.4], [52, 0.72], [68, 0.9], [100, 1.0],
-      [125, 1.0], [150, 0.9], [168, 0.8], [180, 0.74],
+      [0, 0], [39, 0], [43, 0.36], [52, 0.62], [68, 0.84], [85, 0.97], [105, 1.0],
+      [125, 0.97], [148, 0.84], [168, 0.75], [180, 0.7],
     ],
     maxSpeed: 200,
     accel: 1.05,
     decel: 0.34,
     turnRate: 115,
-    minTurn: 0.35,
+    minTurn: 0.15,
     rudderResponse: 8,
     turnDrag: 0.2,
     trimWidth: 11,
@@ -192,8 +192,16 @@ export const PHYSICS = {
   gybeKick: 2.6,
   /** Leeway drift factor (units/s per side force). */
   leeway: 7,
+  /** Boat speed (fraction of maxSpeed) at which the rudder reaches full turn rate. */
+  fullTurnSpeed: 0.36,
+  /** Shape of turn rate vs speed (>1 = slow boats lose steering quickly). */
+  turnCurve: 1.25,
+  /** Reaching "power zone": true wind angles (deg) where the boat accelerates hardest. */
+  powerZone: [75, 120] as [number, number],
+  /** Extra acceleration in the power zone with good trim (fraction). */
+  powerAccel: 0.6,
   /** Extra decel while in the no-go zone (1/s). */
-  ironsDecel: 0.9,
+  ironsDecel: 0.2,
   /** Collision restitution with buoys / land. */
   bounce: 0.35,
 };

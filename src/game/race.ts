@@ -1,7 +1,7 @@
 import { BOATS, CAPSIZE, PHYSICS, RACE, type BoatId } from '../config';
 import { DEG, vecHeading } from '../core/math';
 import type { LevelData } from '../levels/types';
-import { BoatSim, emptyInput, type BoatEvent, type BoatInput } from '../physics/boat';
+import { BoatSim, emptyInput, optimalSheet, type BoatEvent, type BoatInput } from '../physics/boat';
 import { Environment } from '../physics/environment';
 import { AIController } from './ai';
 import { CourseTracker, buildCourse, type Course, type CourseEvent } from './course';
@@ -24,6 +24,8 @@ export type RaceEvent =
   | { kind: 'course'; who: Entrant; ev: CourseEvent }
   | { kind: 'boat'; who: Entrant; ev: BoatEvent }
   | { kind: 'go' }
+  | { kind: 'objective'; n: number; total: number }
+  | { kind: 'objectiveTooSoon' }
   | { kind: 'tick'; n: number };
 
 export type RacePhase = 'countdown' | 'racing' | 'done';
@@ -45,6 +47,13 @@ export class Race {
   /** Hold the countdown (intro card showing). */
   hold = false;
   private lastTick = 4;
+  /** Drill progress (tacks / gybes done). */
+  objectiveDone = 0;
+  /** Drill quality: times the player stalled in irons, gybes with the boom fully out. */
+  stalls = 0;
+  roughGybes = 0;
+  private ironsT = 0;
+  private lastObjT = -99;
 
   constructor(level: LevelData, playerBoat: BoatId | null, opts: { aiPlayer?: boolean; countdown?: boolean } = {}) {
     this.level = level;
@@ -73,14 +82,23 @@ export class Race {
         // don't stack on the player
         if (Math.hypot(x - pb.x, y - pb.y) < 50) { x += ux * 60; y += uy * 60; }
         const type = playerBoat ?? 'optimist';
-        const skill = 0.82 + 0.16 * (i / Math.max(1, rivals - 1));
-        this.addEntrant(RIVAL_NAMES[i % 5], type, x, y, pb.heading * DEG, skill, false, RIVAL_COLORS[i % 5]);
+        const [lo, hi] = level.rivalSkill ?? [0.82, 0.98];
+        const skill = lo + (hi - lo) * (i / Math.max(1, rivals - 1));
+        const e = this.addEntrant(RIVAL_NAMES[i % 5], type, x, y, pb.heading * DEG, skill, false, RIVAL_COLORS[i % 5]);
+        // weaker sailors are also a touch slower
+        e.boat.perf = Math.min(1, 0.6 + 0.5 * skill);
       }
     }
     for (const e of this.entrants) e.boat.place(e.boat.x, e.boat.y, e.boat.heading, this.env);
+    if (this.course.drill && this.player) {
+      // Drills start under way with the sail trimmed, so the first manoeuvre can work.
+      const b = this.player.boat;
+      b.sheet = optimalSheet(b.atwa / DEG);
+      b.speed = b.cfg.maxSpeed * 0.4;
+    }
     const f = this.focus();
     this.env.wind.prewarm(f.x, f.y);
-    if (opts.countdown === false) { this.phase = 'racing'; this.countdown = 0; }
+    if (opts.countdown === false || this.course.drill) { this.phase = 'racing'; this.countdown = 0; }
     for (const e of this.entrants) e.boat.frozen = this.phase === 'countdown';
   }
 
@@ -112,6 +130,8 @@ export class Race {
   private step(dt: number, playerInput: BoatInput) {
     const f = this.focus();
     this.env.update(dt, f.x, f.y);
+    // Drills start without a countdown: everything waits while the intro card is up.
+    if (this.hold && this.phase === 'racing') return;
 
     if (this.phase === 'countdown') {
       if (!this.hold) this.countdown -= dt;
@@ -145,12 +165,41 @@ export class Race {
       for (const ev of b.events) {
         if (ev.type === 'capsize') { e.tracker.capsizes++; e.tracker.penalty += CAPSIZE.timePenalty; }
         this.events.push({ kind: 'boat', who: e, ev });
+        if (e.isPlayer) this.drillEvent(e, ev);
       }
       b.events.length = 0;
+      if (e.isPlayer && this.level.objective && this.phase === 'racing' && !e.tracker.finished) {
+        // stuck head-to-wind with no way on
+        const stuck = b.atwa < b.noGo && b.speed < b.cfg.maxSpeed * 0.07 && !b.capsized;
+        this.ironsT = stuck ? this.ironsT + dt : 0;
+        if (this.ironsT > 1.2) { this.stalls++; this.ironsT = -1e9; }
+        if (!stuck) this.ironsT = 0;
+      }
     }
     this.updatePlaces();
     if (this.phase === 'racing' && this.player?.tracker.finished) this.phase = 'done';
     if (this.phase === 'racing' && !this.player && this.entrants.every((e) => e.tracker.finished)) this.phase = 'done';
+  }
+
+  private drillEvent(e: Entrant, ev: BoatEvent) {
+    const o = this.level.objective;
+    if (!o || e.tracker.finished || this.phase !== 'racing') return;
+    const hit = (o.kind === 'tacks' && ev.type === 'tack') || (o.kind === 'gybes' && ev.type === 'gybe');
+    if (ev.type === 'gybe' && (ev.mag ?? 0) > 0.8) this.roughGybes++;
+    if (!hit) return;
+    // A manoeuvre only counts once you have settled on the previous course.
+    if (this.time - this.lastObjT < 2.5) {
+      this.lastObjT = this.time;
+      this.events.push({ kind: 'objectiveTooSoon' });
+      return;
+    }
+    this.lastObjT = this.time;
+    this.objectiveDone++;
+    this.events.push({ kind: 'objective', n: this.objectiveDone, total: o.count });
+    if (this.objectiveDone >= o.count) {
+      e.tracker.complete(this.time + e.tracker.penalty);
+      this.events.push({ kind: 'course', who: e, ev: { type: 'finish' } });
+    }
   }
 
   private collide(e: Entrant) {
@@ -160,13 +209,15 @@ export class Race {
     const c = this.course;
     for (let i = 0; i < c.marks.length; i++) {
       const m = c.marks[i];
-      this.circleHit(e, m.x, m.y, RACE.markRadius, () => {
+      const onHit = () => {
         e.tracker.markHits++;
         b.events.push({ type: 'hitMark', power: i });
-      });
+      };
+      this.circleHit(e, m.x, m.y, RACE.markRadius, onHit);
+      if (m.gate) this.circleHit(e, m.gate.x, m.gate.y, RACE.markRadius, onHit);
     }
     // Start/finish line ends: committee boat at a, pin buoy at b
-    for (const L of c.start === c.finish ? [c.start] : [c.start, c.finish]) {
+    if (!c.drill) for (const L of c.start === c.finish ? [c.start] : [c.start, c.finish]) {
       this.circleHit(e, L.ax, L.ay, 22, () => b.events.push({ type: 'hitBoat' }));
       this.circleHit(e, L.bx, L.by, 8, () => b.events.push({ type: 'hitMark', power: -1 }));
     }
@@ -177,6 +228,7 @@ export class Race {
       b.y += hit.ny * hit.depth;
       const fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
       const into = -(fx * hit.nx + fy * hit.ny);
+      if (into > 0.1 && b.speed > 20) e.ai?.noteLandHit(hit.nx, hit.ny);
       if (into > 0.1 && b.speed > 20) {
         b.events.push({ type: 'hitLand', power: b.speed / b.cfg.maxSpeed });
         b.speed *= PHYSICS.bounce;
@@ -198,8 +250,11 @@ export class Race {
         const nx = dx / d, ny = dy / d;
         b.x -= nx * push; b.y -= ny * push;
         o.boat.x += nx * push; o.boat.y += ny * push;
-        if (b.speed + o.boat.speed > 40) {
-          b.speed *= 0.8; o.boat.speed *= 0.8;
+        // Only a real bump (closing on each other) costs speed, and at most once a second.
+        const closing = (o.boat.vx - b.vx) * nx + (o.boat.vy - b.vy) * ny;
+        if (closing < -25 && b.t - e.hitAt > 1 && o.boat.t - o.hitAt > 1) {
+          e.hitAt = b.t; o.hitAt = o.boat.t;
+          b.speed *= 0.85; o.boat.speed *= 0.85;
           b.events.push({ type: 'hitBoat' });
         }
       }

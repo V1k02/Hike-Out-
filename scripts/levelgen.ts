@@ -2,10 +2,10 @@
  * Authoring helper: builds the level JSON files in src/levels/data/.
  * The JSON files are the source of truth for the game — this script just
  * makes it easier to lay out shores/islands. Run:  npm run levels
- * (it preserves nothing: re-running overwrites the JSON, then run `npm run sim`
- * to recompute par times).
+ * (re-running overwrites the JSON but keeps existing par times; run
+ * `npm run sim -- --write` to recompute them after changing a course).
  */
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { rng } from '../src/core/math';
 import type { LandPiece, LevelData, MarkData, VenueFile, VenueId } from '../src/levels/types';
 
@@ -58,102 +58,201 @@ const frame = (b: [number, number, number, number], seed: number, sides = 'nswe'
 
 const M = (x: number, y: number, round: 'port' | 'starboard' = 'port'): MarkData => ({ x, y, round });
 
+// ----------------------------------------------------------------------------
+// Regatta course builders. Positions are given in a wind frame:
+//   u = distance upwind of the origin, a = distance to the right (facing upwind).
+// ----------------------------------------------------------------------------
+type P2 = [number, number];
+type Frame = (a: number, u: number) => P2;
+function windFrame(ox: number, oy: number, windFrom: number): Frame {
+  const f = (windFrom * Math.PI) / 180;
+  const ux = Math.sin(f), uy = -Math.cos(f); // upwind
+  const rx = Math.cos(f), ry = Math.sin(f); // right of upwind
+  return (a, u) => [R(ox + ux * u + rx * a), R(oy + uy * u + ry * a)];
+}
+const mk = (p: P2, round: 'port' | 'starboard' = 'port', label?: string): MarkData => ({ x: p[0], y: p[1], round, ...(label ? { label } : {}) });
+const gate = (a: P2, b: P2, label?: string): MarkData => ({ x: a[0], y: a[1], round: 'port', gate: b, ...(label ? { label } : {}) });
+
+interface CourseParts {
+  start: { a: P2; b: P2 };
+  finish?: { a: P2; b: P2 };
+  marks: MarkData[];
+  boat: { x: number; y: number; heading: number };
+  courseName: string;
+}
+
+/** Start line across the wind at u = 0 (committee boat on the right), boat waiting below it on starboard. */
+function startLine(F: Frame, windFrom: number, w = 480, bias = 0): Pick<CourseParts, 'start' | 'boat'> {
+  const [bx, by] = F(-60 + bias, -110);
+  return { start: { a: F(w / 2 + bias, 0), b: F(-w / 2 + bias, 0) }, boat: { x: bx, y: by, heading: (windFrom + 310) % 360 } };
+}
+
+/** Windward–leeward ("sausage") with a leeward gate; finish back through the start line. */
+function windwardLeeward(F: Frame, windFrom: number, L: number, laps = 1): CourseParts {
+  const m1 = mk(F(0, L), 'port', '1');
+  const g = gate(F(-125, 240), F(125, 240), '2');
+  const marks = [m1];
+  for (let i = 1; i < laps + 1; i++) marks.push(g, m1);
+  return { ...startLine(F, windFrom), marks, courseName: `Windward–Leeward${laps > 1 ? ` · ${laps} laps` : ''}` };
+}
+
+/** Triangle + windward: S – 1 – 2 – 3 – 1 – Finish (downwind through the start line). */
+function triangle(F: Frame, windFrom: number, L: number): CourseParts {
+  const m1 = mk(F(0, L), 'port', '1');
+  return {
+    ...startLine(F, windFrom),
+    marks: [m1, mk(F(-0.62 * L, 0.58 * L), 'port', '2'), mk(F(0, 0.16 * L), 'port', '3'), m1],
+    courseName: 'Triangle',
+  };
+}
+
+/** Olympic-style trapezoid. Outer: S–1–2–3s/3p–2–3p–F. Inner: S–1–4s/4p–1–2–3p–F. Reaching finish. */
+function trapezoid(F: Frame, windFrom: number, L: number, loop: 'inner' | 'outer'): CourseParts {
+  const m1 = mk(F(0, L), 'port', '1');
+  const m2 = mk(F(-0.56 * L, 0.84 * L), 'port', '2');
+  const g3 = gate(F(-0.56 * L - 120, 0.2 * L), F(-0.56 * L + 120, 0.2 * L), '3');
+  const m3p = mk(F(-0.56 * L + 120, 0.2 * L), 'port', '3p');
+  const g4 = gate(F(-120, 0.24 * L), F(120, 0.24 * L), '4');
+  const marks = loop === 'outer' ? [m1, m2, g3, m2, m3p] : [m1, g4, m1, m2, m3p];
+  return {
+    ...startLine(F, windFrom, 460, 70),
+    finish: { a: F(-0.3 * L, 0.06 * L), b: F(-0.3 * L, 0.3 * L) },
+    marks,
+    courseName: `Trapezoid · ${loop === 'outer' ? 'Outer' : 'Inner'} loop`,
+  };
+}
+
+/** Bounds that comfortably contain a course. */
+function boundsFor(c: { start?: { a: P2; b: P2 }; finish?: { a: P2; b: P2 }; marks: MarkData[]; boat: { x: number; y: number } }, pad = 480): [number, number, number, number] {
+  const pts: P2[] = [[c.boat.x, c.boat.y]];
+  if (c.start) pts.push(c.start.a, c.start.b);
+  if (c.finish) pts.push(c.finish.a, c.finish.b);
+  for (const m of c.marks) { pts.push([m.x, m.y]); if (m.gate) pts.push(m.gate); }
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  return [R(x0), R(y0), R(Math.max(...xs) + pad - x0), R(Math.max(...ys) + pad - y0)];
+}
+
 function lvl(venue: VenueId, n: number, d: Omit<LevelData, 'id' | 'venue' | 'seed' | 'par'> & { par?: number }): LevelData {
-  return { id: `${venue}-${n}`, venue, seed: 1000 * (['lake', 'estuary', 'sea', 'cape'].indexOf(venue) + 1) + n * 17, par: d.par ?? 90, ...d };
+  // par: explicit (drills) or kept from the existing JSON (see writeAll); `npm run sim -- --write` recomputes.
+  return { id: `${venue}-${n}`, venue, seed: 1000 * (['lake', 'estuary', 'sea', 'cape'].indexOf(venue) + 1) + n * 17, par: d.par ?? NaN, ...d };
 }
 
 // ----------------------------------------------------------------------------
-// 1. SHELTERED LAKE — sunny morning, steady breeze, the basics
+// 1. SHELTERED LAKE — sunny morning, light breeze: the basics, one at a time
 // ----------------------------------------------------------------------------
 const lake: LevelData[] = [];
 {
-  const b: [number, number, number, number] = [-700, -720, 2350, 1350];
+  const b: [number, number, number, number] = [-1300, -1700, 2600, 2200];
   lake.push(lvl('lake', 1, {
-    name: 'First Breeze',
-    blurb: 'A gentle reach out to the buoy and back.',
+    name: 'Tacking',
+    blurb: 'Lesson 1: turn through the wind. Do three tacks.',
     bounds: b,
-    wind: { from: 0, speed: 0.95 },
-    land: [...frame(b, 11), island(1250, 420, 120, 90, 5)],
-    start: { a: [0, -360], b: [0, 180] },
-    marks: [M(950, -150, 'port')],
-    boat: { x: -110, y: -60, heading: 90 },
+    wind: { from: 0, speed: 0.9, gusts: { strength: 0.18, interval: 9 } },
+    land: [...frame(b, 11), island(-950, -1150, 120, 90, 5)],
+    marks: [],
+    boat: { x: 0, y: 200, heading: 310 },
+    objective: { kind: 'tacks', count: 3 },
+    par: 24,
+    tips: [
+      'Steer with A / D (or ← →). Trim the sail with W / S (or ↑ ↓).',
+      "You can't sail straight into the wind — that's the red NO-GO wedge on the wind dial.",
+      'To TACK, steer toward the wind and keep turning until the bow passes through it and the sail fills on the other side.',
+      'Speed is steering: a fast boat swings through a tack, a slow one stalls "in irons".',
+    ],
+  }));
+}
+{
+  const b: [number, number, number, number] = [-1300, -1700, 2600, 2400];
+  lake.push(lvl('lake', 2, {
+    name: 'Gybing',
+    blurb: 'Lesson 2: turn your stern through the wind. Do three gybes.',
+    bounds: b,
+    wind: { from: 0, speed: 0.95, gusts: { strength: 0.2, interval: 8 } },
+    land: [...frame(b, 21), island(980, 300, 110, 80, 9)],
+    marks: [],
+    boat: { x: 0, y: -1250, heading: 150 },
+    objective: { kind: 'gybes', count: 3 },
+    par: 22,
+    tips: [
+      'Sail AWAY from the wind with the sheet eased right out (S / ↓) — the boom nearly square.',
+      'To GYBE, keep turning until the STERN passes through the wind. The boom swings across fast!',
+      'Pull the sheet in a little (W) just before the gybe to keep the swing controlled, then ease out again.',
+    ],
+  }));
+}
+{
+  const F = windFrame(0, 0, 0);
+  const c = {
+    start: { a: F(240, 0), b: F(-240, 0) },
+    finish: { a: F(-760, 300), b: F(-760, 560) },
+    marks: [mk(F(260, 680), 'port'), mk(F(-220, 280), 'starboard')],
+    boat: { x: -60, y: 110, heading: 310 },
+  };
+  const b = boundsFor(c);
+  lake.push(lvl('lake', 3, {
+    name: 'Rounding Marks',
+    blurb: 'Lesson 3: start, then round buoys on the correct side.',
+    bounds: b,
+    wind: { from: 0, speed: 1.0, gusts: { strength: 0.25, interval: 8 } },
+    land: [...frame(b, 31), island(b[0] + b[2] - 260, b[1] + 300, 110, 80, 3)],
+    ...c,
+    courseName: 'Slalom',
+    laylines: true,
+    tips: [
+      'After GO, cross the dashed START line, then follow the course board.',
+      'PORT rounding: keep the buoy on your LEFT. STARBOARD: keep it on your RIGHT. The arrow at each buoy shows the way.',
+      'Mark 1 is upwind: zig-zag up to it, using the dashed laylines to know when to tack.',
+      'Finish through the green line on the left.',
+    ],
+  }));
+}
+{
+  // Reaching slalom: every leg is a fast reach, alternating gybes at the marks.
+  const F = windFrame(0, 0, 0);
+  const c = {
+    start: { a: F(0, 220), b: F(0, -220) },
+    finish: { a: F(-470, -900), b: F(-470, -1140) },
+    marks: [mk(F(560, -260), 'starboard'), mk(F(-560, -520), 'port'), mk(F(560, -780), 'starboard')],
+    boat: { x: -110, y: 0, heading: 100 },
+  };
+  const b = boundsFor(c);
+  lake.push(lvl('lake', 4, {
+    name: 'Power Reach',
+    blurb: 'Lesson 4: reaching is fastest. Feel the power zone.',
+    bounds: b,
+    wind: { from: 0, speed: 1.0, gusts: { strength: 0.4, interval: 7 } },
+    land: [...frame(b, 41)],
+    ...c,
+    courseName: 'Reaching slalom',
     laylines: false,
     tips: [
-      'Steer with A / D (or ← →). Drag on the left side on touch screens.',
-      'Trim with W / S (or ↑ ↓): watch the telltales on the sail — keep them streaming.',
-      'Cross the start line, then round the buoy keeping it on your LEFT (port).',
+      'Sailing ACROSS the wind — a reach — is the fastest point of sail: the green POWER arcs on the wind dial.',
+      'Trim until the POWER badge lights up on your speed. Each mark here is a gybe — keep it smooth.',
+      'Dark rippled patches are GUSTS: more speed, but more heel. Hold SPACE to HIKE OUT.',
     ],
   }));
 }
 {
-  const b: [number, number, number, number] = [-950, -1400, 1900, 1950];
-  lake.push(lvl('lake', 2, {
-    name: 'Into the Wind',
-    blurb: 'Learn to beat upwind and tack.',
-    bounds: b,
-    wind: { from: 0, speed: 1.0 },
-    land: [...frame(b, 21), island(-620, -600, 110, 80, 9)],
-    start: { a: [230, 0], b: [-230, 0] },
-    marks: [M(0, -1000, 'port')],
-    boat: { x: -60, y: 110, heading: 50 },
-    laylines: true,
-    tips: [
-      "You can't sail straight into the wind (the red wedge on the wind dial).",
-      'Zig-zag upwind ~45° off the wind. Turn through the wind to TACK.',
-      'The dashed laylines show when one tack will reach the buoy.',
-    ],
-  }));
-}
-{
-  const b: [number, number, number, number] = [-1050, -1400, 2350, 1950];
-  lake.push(lvl('lake', 3, {
-    name: 'Triangle',
-    blurb: 'Beat, reach and run around a classic triangle.',
-    bounds: b,
-    wind: { from: 15, speed: 1.0 },
-    land: [...frame(b, 31), island(-700, -300, 140, 110, 3)],
-    start: { a: [240, 0], b: [-240, 0] },
-    marks: [M(-40, -1000, 'port'), M(720, -500, 'port'), M(60, -210, 'port')],
-    boat: { x: -40, y: 110, heading: 60 },
-    laylines: true,
-    tips: [
-      'Downwind, ease the sheet right out (S / ↓). The boom should be almost square.',
-      'Turning your stern through the wind is a GYBE — quick, but the boom swings hard.',
-    ],
-  }));
-}
-{
-  const b: [number, number, number, number] = [-900, -1450, 2200, 1900];
-  lake.push(lvl('lake', 4, {
-    name: 'Island Hop',
-    blurb: 'Gusts arrive. Hike out to keep her flat.',
-    bounds: b,
-    wind: { from: 340, speed: 1.0, gusts: { strength: 0.42, interval: 7 } },
-    land: [...frame(b, 41), island(260, -560, 230, 170, 12, 10, 'land', 1.4)],
-    start: { a: [220, 150], b: [-220, 150] },
-    marks: [M(-380, -1000, 'starboard'), M(860, -620, 'starboard')],
-    boat: { x: 60, y: 260, heading: 300 },
-    laylines: true,
-    tips: [
-      'Dark rippled patches are GUSTS: more speed, but more heel.',
-      'Hold SPACE to HIKE OUT (sit out over the side) and stay flat. Ease the sheet if you heel too far.',
-      'This course goes clockwise: keep the buoys on your RIGHT (starboard).',
-    ],
-  }));
-}
-{
-  const b: [number, number, number, number] = [-950, -1450, 1900, 1950];
+  const F = windFrame(0, 0, 0);
+  const c = windwardLeeward(F, 0, 950, 1);
+  const b = boundsFor(c, 560);
   lake.push(lvl('lake', 5, {
     name: 'Lake Cup',
-    blurb: 'Twice around the windward-leeward. Gusty.',
+    blurb: 'Your first race: two rivals, a windward mark and a leeward gate.',
     bounds: b,
-    wind: { from: 0, speed: 1.0, shiftAmp: 5, shiftPeriod: 40, gusts: { strength: 0.5, interval: 6 } },
-    land: [...frame(b, 51), island(-680, -760, 120, 160, 15), island(680, -300, 90, 80, 16)],
-    start: { a: [250, 0], b: [-250, 0] },
-    marks: [M(0, -1050, 'port'), M(40, -220, 'port'), M(0, -1050, 'port')],
-    boat: { x: -40, y: 110, heading: 310 },
+    wind: { from: 0, speed: 1.0, shiftAmp: 5, shiftPeriod: 40, gusts: { strength: 0.48, interval: 6 } },
+    land: [...frame(b, 51), island(b[0] + 200, b[1] + 320, 120, 150, 15), island(b[0] + b[2] - 170, b[1] + b[3] - 420, 90, 80, 16)],
+    ...c,
     laylines: true,
-    tips: ['Two laps: windward, leeward, windward, then finish.'],
+    rivals: 2,
+    rivalSkill: [0.42, 0.6],
+    goalPlace: 2,
+    tips: [
+      'Your first race! Finish in the TOP TWO for the race star.',
+      'Up to mark 1, then down through the GATE — sail between the two buoys — back up to 1 and finish through the start line.',
+      'The small map (top right) shows the whole course. Tap it to hide.',
+    ],
   }));
 }
 
@@ -175,36 +274,35 @@ function riverBanks(b: [number, number, number, number], seed: number, northY: n
   return [{ pts: n, kind: 'land', trees: 1.2 }, { pts: s, kind: 'land', trees: 1.2 }];
 }
 {
-  const b: [number, number, number, number] = [-1200, -900, 2600, 1500];
+  const b: [number, number, number, number] = [-1300, -1250, 2600, 1950];
+  const F = windFrame(-150, 330, 0);
   estuary.push(lvl('estuary', 1, {
     name: 'Ebb Tide',
-    blurb: 'The tide pulls you downstream. Aim high.',
+    blurb: 'Windward–leeward across the tide. Aim upstream.',
     bounds: b,
-    wind: { from: 0, speed: 1.0, shiftAmp: 5, shiftPeriod: 45 },
-    current: [{ a: [-1900, -150], b: [2000, -150], width: 1100, speed: 32 }],
-    land: [...riverBanks(b, 3, -820, 520)],
-    start: { a: [-300, 320], b: [-750, 320] },
-    marks: [M(-100, -560, 'port')],
-    boat: { x: -560, y: 420, heading: 50 },
+    wind: { from: 0, speed: 1.0, shiftAmp: 5, shiftPeriod: 45, gusts: { strength: 0.35, interval: 8 } },
+    current: [{ a: [-1900, -250], b: [2000, -250], width: 1300, speed: 30 }],
+    land: [...riverBanks(b, 3, -1180, 560)],
+    ...windwardLeeward(F, 0, 900, 1),
     laylines: true,
     tips: [
-      'The river flows left → right (watch the drifting foam). It carries you downstream.',
-      'Point upstream of the buoy so the current sweeps you onto it.',
+      'The river flows from left to right (watch the drifting foam) and carries you downstream.',
+      'Point upstream of the marks so the current sweeps you onto them.',
+      'Downwind, sail through the GATE — between the two buoys.',
     ],
   }));
 }
 {
-  const b: [number, number, number, number] = [-1200, -1300, 2400, 1900];
+  const b: [number, number, number, number] = [-1300, -1450, 2600, 2150];
+  const F = windFrame(0, 380, 0);
   estuary.push(lvl('estuary', 2, {
     name: 'Shifty Breeze',
-    blurb: 'The wind swings. Tack on the headers.',
+    blurb: 'Two laps while the wind swings. Tack on the headers.',
     bounds: b,
-    wind: { from: 0, speed: 1.0, shiftAmp: 15, shiftPeriod: 28 },
-    current: [{ a: [-1900, -400], b: [2000, -400], width: 900, speed: 22 }],
-    land: [...riverBanks(b, 7, -1180, 520, 90)],
-    start: { a: [240, 300], b: [-240, 300] },
-    marks: [M(0, -820, 'port')],
-    boat: { x: -40, y: 410, heading: 50 },
+    wind: { from: 0, speed: 1.0, shiftAmp: 15, shiftPeriod: 28, gusts: { strength: 0.35, interval: 8 } },
+    current: [{ a: [-1900, -450], b: [2000, -450], width: 900, speed: 22 }],
+    land: [...riverBanks(b, 7, -1380, 600, 90)],
+    ...windwardLeeward(F, 0, 1000, 2),
     laylines: true,
     tips: [
       'The wind direction shifts back and forth here. Watch the wind dial.',
@@ -220,7 +318,7 @@ function riverBanks(b: [number, number, number, number], seed: number, northY: n
     bounds: b,
     wind: { from: 75, speed: 1.0, shiftAmp: 10, shiftPeriod: 35 },
     current: [{ a: [-2400, -100], b: [2400, -100], width: 900, speed: 36 }],
-    land: [...riverBanks(b, 11, -720, 470, 80), island(-250, 330, 160, 60, 33, 8, 'marsh')],
+    land: [...riverBanks(b, 11, -720, 470, 80), island(-320, -420, 150, 55, 33, 8, 'marsh')],
     start: { a: [900, -360], b: [900, 160] },
     marks: [M(-1200, -60, 'starboard')],
     boat: { x: 1010, y: -60, heading: 260 },
@@ -248,18 +346,19 @@ function riverBanks(b: [number, number, number, number], seed: number, northY: n
   }));
 }
 {
-  const b: [number, number, number, number] = [-1300, -1350, 2600, 1950];
+  const b: [number, number, number, number] = [-1450, -1500, 2900, 2250];
+  const F = windFrame(150, 420, 10);
   estuary.push(lvl('estuary', 5, {
     name: 'Golden Regatta',
-    blurb: 'Triangle with tide, shifts and gusts.',
+    blurb: 'A classic triangle against two rivals, with tide and shifts.',
     bounds: b,
     wind: { from: 10, speed: 1.05, shiftAmp: 12, shiftPeriod: 30, gusts: { strength: 0.48, interval: 7 } },
-    current: [{ a: [-2000, -450], b: [2000, -450], width: 1000, speed: 30 }],
-    land: [...riverBanks(b, 23, -1250, 560, 90), island(-850, -300, 150, 60, 51, 8, 'marsh')],
-    start: { a: [250, 300], b: [-250, 300] },
-    marks: [M(-40, -980, 'port'), M(720, -420, 'port'), M(60, 80, 'port')],
-    boat: { x: -40, y: 410, heading: 50 },
+    current: [{ a: [-2000, -450], b: [2000, -450], width: 1000, speed: 26 }],
+    land: [...riverBanks(b, 23, -1430, 640, 90), island(1050, 300, 140, 60, 51, 8, 'marsh')],
+    ...triangle(F, 10, 1000),
     laylines: false,
+    rivals: 2,
+    rivalSkill: [0.62, 0.78],
   }));
 }
 
@@ -284,18 +383,19 @@ const sea: LevelData[] = [];
   }));
 }
 {
-  const b: [number, number, number, number] = [-1100, -1500, 2200, 2100];
+  const F = windFrame(0, 0, 0);
+  const c = windwardLeeward(F, 0, 1050, 1);
+  const b = boundsFor(c, 600);
   sea.push(lvl('sea', 2, {
     name: 'Gust Lines',
-    blurb: 'Strong, frequent gusts. Ease, hike, survive.',
+    blurb: 'Strong, frequent gusts on a windward–leeward. Ease, hike, survive.',
     bounds: b,
     wind: { from: 0, speed: 1.1, shiftAmp: 6, shiftPeriod: 40, gusts: { strength: 0.72, interval: 4.5 } },
     waves: 0.7,
-    land: [island(-820, -1100, 100, 80, 71, 7, 'rock')],
-    start: { a: [250, 0], b: [-250, 0] },
-    marks: [M(0, -1100, 'port'), M(0, -200, 'port')],
-    boat: { x: -40, y: 110, heading: 310 },
+    land: [island(-820, -1150, 100, 80, 71, 7, 'rock')],
+    ...c,
     laylines: false,
+    tips: ['Look upwind for dark patches: steer into gusts on the beat, ride them downwind.'],
   }));
 }
 {
@@ -319,33 +419,40 @@ const sea: LevelData[] = [];
   }));
 }
 {
-  const b: [number, number, number, number] = [-1400, -1500, 2900, 2100];
+  const F = windFrame(0, 0, 20);
+  const c = trapezoid(F, 20, 1050, 'outer');
+  const b = boundsFor(c, 600);
   sea.push(lvl('sea', 4, {
-    name: 'Long Reach',
-    blurb: 'Big triangle, big waves.',
+    name: 'Outer Loop',
+    blurb: 'Olympic trapezoid, outer loop. Long reaches in big waves.',
     bounds: b,
-    wind: { from: 20, speed: 1.15, shiftAmp: 8, shiftPeriod: 40, gusts: { strength: 0.7, interval: 5.5 } },
+    wind: { from: 20, speed: 1.15, shiftAmp: 8, shiftPeriod: 40, gusts: { strength: 0.66, interval: 5.5 } },
     waves: 1.1,
-    land: [island(-1000, -400, 160, 120, 91, 8, 'rock'), island(1100, -1150, 110, 90, 92, 7, 'rock')],
-    start: { a: [260, 150], b: [-260, 150] },
-    marks: [M(-120, -1150, 'port'), M(950, -450, 'port'), M(-100, -150, 'port')],
-    boat: { x: -40, y: 260, heading: 70 },
+    land: [island(b[0] + 150, b[1] + 250, 130, 100, 91, 8, 'rock'), island(b[0] + b[2] - 150, b[1] + b[3] - 200, 110, 90, 92, 7, 'rock')],
+    ...c,
     laylines: false,
+    tips: [
+      'Trapezoid, outer loop: up to 1, reach to 2, down through gate 3, back up to 2, round 3p, then reach to the finish.',
+      'The reach from 1 to 2 is in the power zone: trim hard and hike!',
+    ],
   }));
 }
 {
-  const b: [number, number, number, number] = [-1100, -1600, 2200, 2200];
+  const F = windFrame(0, 0, 0);
+  const c = trapezoid(F, 0, 1050, 'inner');
+  const b = boundsFor(c, 600);
   sea.push(lvl('sea', 5, {
-    name: 'Offshore',
-    blurb: 'Two laps in a building sea.',
+    name: 'Inner Loop',
+    blurb: 'Trapezoid, inner loop, against two rivals in a building sea.',
     bounds: b,
-    wind: { from: 0, speed: 1.15, shiftAmp: 9, shiftPeriod: 34, gusts: { strength: 0.78, interval: 5 } },
+    wind: { from: 0, speed: 1.15, shiftAmp: 9, shiftPeriod: 34, gusts: { strength: 0.75, interval: 5 } },
     waves: 1.2,
-    land: [island(-780, -500, 120, 100, 101, 8, 'rock'), island(760, -1250, 100, 80, 102, 7, 'rock')],
-    start: { a: [250, 0], b: [-250, 0] },
-    marks: [M(0, -1100, 'port'), M(40, -200, 'port'), M(0, -1100, 'port')],
-    boat: { x: -40, y: 110, heading: 310 },
+    land: [island(b[0] + 140, b[1] + 220, 110, 90, 101, 8, 'rock'), island(b[0] + b[2] - 160, b[1] + 260, 100, 80, 102, 7, 'rock')],
+    ...c,
     laylines: false,
+    rivals: 2,
+    rivalSkill: [0.72, 0.86],
+    tips: ['Trapezoid, inner loop: up to 1, down through gate 4, back up to 1, reach to 2, down to 3p, then reach to the finish.'],
   }));
 }
 
@@ -362,19 +469,18 @@ const capeLand = (seed: number, extra: LandPiece[] = []): LandPiece[] => [
   ...extra,
 ];
 {
-  const b: [number, number, number, number] = [-1050, -1500, 2300, 2100];
+  const b: [number, number, number, number] = [-1050, -1550, 2300, 2150];
+  const F = windFrame(60, 80, 10);
   cape.push(lvl('cape', 1, {
     name: 'Squall Line',
-    blurb: 'Your first race against the fleet.',
+    blurb: 'Storm racing: windward–leeward against a full-strength fleet.',
     bounds: b,
     wind: { from: 10, speed: 1.15, shiftAmp: 8, shiftPeriod: 35, gusts: { strength: 0.75, interval: 5 } },
     waves: 1.0,
     land: capeLand(111),
-    start: { a: [300, 0], b: [-300, 0] },
-    marks: [M(0, -1050, 'port'), M(80, -180, 'port')],
-    boat: { x: -40, y: 120, heading: 50 },
+    ...windwardLeeward(F, 10, 1050, 1),
     rivals: 2,
-    tips: ['Rival boats! Beat the fleet to the finish for the gold star.'],
+    tips: ['These rivals sail hard. Win the race for the gold star.'],
   }));
 }
 {
@@ -404,38 +510,37 @@ const capeLand = (seed: number, extra: LandPiece[] = []): LandPiece[] => [
     land: capeLand(131),
     start: { a: [300, 50], b: [-300, 50] },
     marks: [M(-200, -1150, 'port'), M(900, -620, 'port'), M(100, -150, 'port')],
+    courseName: 'Triangle',
     boat: { x: -40, y: 170, heading: 50 },
     rivals: 3,
   }));
 }
 {
-  const b: [number, number, number, number] = [-1050, -1600, 2300, 2200];
+  const b: [number, number, number, number] = [-1050, -1650, 2400, 2250];
+  const F = windFrame(280, 60, 0);
   cape.push(lvl('cape', 4, {
     name: 'Shifting Storm',
-    blurb: 'Big shifts. Big gusts. Four rivals.',
+    blurb: 'Trapezoid inner loop. Big shifts, big gusts, four rivals.',
     bounds: b,
     wind: { from: 0, speed: 1.2, shiftAmp: 17, shiftPeriod: 26, gusts: { strength: 0.85, interval: 4.5 } },
     waves: 1.2,
-    land: capeLand(141, [island(800, -700, 110, 90, 142, 7, 'rock')]),
-    start: { a: [300, 0], b: [-300, 0] },
-    marks: [M(0, -1150, 'port'), M(60, -200, 'port'), M(0, -1150, 'port')],
-    boat: { x: -40, y: 120, heading: 310 },
+    land: capeLand(141, [island(1150, -500, 100, 80, 142, 7, 'rock')]),
+    ...trapezoid(F, 0, 1050, 'inner'),
     rivals: 4,
   }));
 }
 {
-  const b: [number, number, number, number] = [-1050, -1700, 2600, 2300];
+  const b: [number, number, number, number] = [-1050, -1800, 2700, 2400];
+  const F = windFrame(380, 120, 15);
   cape.push(lvl('cape', 5, {
     name: 'Cape Crown',
-    blurb: 'The championship. Everything at once.',
+    blurb: 'The championship: trapezoid outer loop. Everything at once.',
     bounds: b,
     wind: { from: 15, speed: 1.25, shiftAmp: 14, shiftPeriod: 28, gusts: { strength: 0.9, interval: 4.5 } },
     waves: 1.3,
     current: [{ a: [-900, -900], b: [1500, -700], width: 500, speed: 30 }],
-    land: capeLand(151, [island(650, -1250, 120, 90, 152, 7, 'rock'), island(1200, -200, 90, 80, 153, 7, 'rock')]),
-    start: { a: [320, 150], b: [-320, 150] },
-    marks: [M(-120, -1250, 'port'), M(1050, -650, 'port'), M(80, -80, 'port'), M(-120, -1250, 'port')],
-    boat: { x: -40, y: 270, heading: 50 },
+    land: capeLand(151, [island(1450, -1300, 110, 90, 152, 7, 'rock')]),
+    ...trapezoid(F, 15, 1100, 'outer'),
     rivals: 5,
   }));
 }
@@ -444,6 +549,10 @@ export const ALL: Record<VenueId, LevelData[]> = { lake, estuary, sea, cape };
 
 export function writeAll(dir = new URL('../src/levels/data/', import.meta.url)) {
   for (const [venue, levels] of Object.entries(ALL)) {
+    const url = new URL(`${venue}.json`, dir);
+    const old = new Map<string, number>();
+    if (existsSync(url)) for (const l of (JSON.parse(readFileSync(url, 'utf8')) as VenueFile).levels) old.set(l.id, l.par);
+    for (const l of levels) if (Number.isNaN(l.par)) l.par = old.get(l.id) ?? 90;
     const file: VenueFile = { venue: venue as VenueId, levels };
     writeFileSync(new URL(`${venue}.json`, dir), JSON.stringify(file, null, 1) + '\n');
   }
