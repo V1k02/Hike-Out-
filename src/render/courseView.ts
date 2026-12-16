@@ -34,6 +34,8 @@ export class CourseView {
   private buoys: Buoy[] = [];
   /** course mark index → buoy index */
   markBuoy: number[] = [];
+  /** course mark index → second gate buoy index */
+  gateBuoy: number[] = [];
   private committee = new Container();
   private committeeFlag = new Graphics();
   private course: Course;
@@ -64,14 +66,28 @@ export class CourseView {
       return this.buoys.length - 1;
     };
 
+    const buoyAt = (x: number, y: number) => {
+      const existing = this.buoys.findIndex((b) => Math.hypot(b.x - x, b.y - y) < 5);
+      return existing >= 0 ? existing : addBuoy(x, y, 10, pal.mark, pal.markStripe);
+    };
+    const buoyLabels: string[][] = [];
+    const tag = (bi: number, label: string) => {
+      const l = (buoyLabels[bi] ??= []);
+      if (!l.includes(label)) l.push(label);
+    };
     course.marks.forEach((m, i) => {
-      const existing = this.buoys.findIndex((b) => Math.hypot(b.x - m.x, b.y - m.y) < 5);
-      this.markBuoy[i] = existing >= 0 ? existing : addBuoy(m.x, m.y, 10, pal.mark, pal.markStripe);
+      this.markBuoy[i] = buoyAt(m.x, m.y);
+      if (m.gate) {
+        const gi = buoyAt(m.gate.x, m.gate.y);
+        this.gateBuoy[i] = gi;
+        tag(this.markBuoy[i], m.gateLabels![0]);
+        tag(gi, m.gateLabels![1]);
+      } else tag(this.markBuoy[i], m.label);
     });
-    // mark numbers
+    // mark labels
     this.buoys.forEach((b, bi) => {
-      const ids = this.markBuoy.map((v, i) => (v === bi ? i + 1 : 0)).filter(Boolean);
-      if (!ids.length) return;
+      const ids = buoyLabels[bi];
+      if (!ids?.length) return;
       const t = new Text({
         text: ids.join(' · '),
         style: { fontFamily: 'Fredoka, Nunito, sans-serif', fontSize: 15, fontWeight: '600', fill: 0xffffff, stroke: { color: 0x0b2233, width: 3, join: 'round' } },
@@ -84,8 +100,8 @@ export class CourseView {
       this.container.addChild(t);
     });
 
-    // start / finish ends
-    const lines = course.start === course.finish ? [course.start] : [course.start, course.finish];
+    // start / finish ends (drills have none)
+    const lines = course.drill ? [] : course.start === course.finish ? [course.start] : [course.start, course.finish];
     for (const L of lines) addBuoy(L.bx, L.by, 7, 0xffd23f, 0x2b2f3a);
     // committee boat at start a
     const cb = new Graphics();
@@ -98,7 +114,7 @@ export class CourseView {
     cb.rect(-8, 14, 16, 8).fill({ color: 0xe9eef2 });
     this.committee.addChild(cb, this.committeeFlag);
     this.committee.position.set(course.start.ax, course.start.ay);
-    this.container.addChild(this.committee);
+    if (!course.drill) this.container.addChild(this.committee);
   }
 
   /** Buoy positions + radii for the water shader foam rings. */
@@ -137,6 +153,7 @@ export class CourseView {
     // start / finish line
     const g = this.lines;
     g.clear();
+    if (this.course.drill) { this.hint.clear(); return; }
     const s = this.course.start;
     const col = !started ? 0xffffff : onFinish ? 0xffd23f : 0xffffff;
     const alpha = !started || onFinish ? 0.8 : 0.28;
@@ -152,6 +169,10 @@ export class CourseView {
     if (started && nextMark < this.course.marks.length) {
       const m = this.course.marks[nextMark];
       const pulse = (time * 0.9) % 1;
+      if (m.gate) {
+        this.drawGateHint(m.x, m.y, m.gate.x, m.gate.y, m.gateSide, time);
+        return;
+      }
       h.circle(m.x, m.y, 18 + pulse * 26).stroke({ width: 2.5, color: 0xffffff, alpha: (1 - pulse) * 0.7 });
       // arrow showing the direction around the mark
       const dir = m.round === 'port' ? -1 : 1;
@@ -190,6 +211,23 @@ export class CourseView {
     }
     // fade labels for rounded marks
     this.labels.forEach((t) => (t.alpha = 0.85));
+  }
+
+  private drawGateHint(ax: number, ay: number, bx: number, by: number, side: number, time: number) {
+    const h = this.hint;
+    const pulse = (time * 0.9) % 1;
+    for (const [x, y] of [[ax, ay], [bx, by]]) h.circle(x, y, 16 + pulse * 20).stroke({ width: 2.5, color: 0xffffff, alpha: (1 - pulse) * 0.7 });
+    dashedLine(h, ax, ay, bx, by, 10, 9, { width: 2.5, color: 0xffffff, alpha: 0.6 }, -time * 10);
+    // arrow through the gate toward the far side
+    const cx = (ax + bx) / 2, cy = (ay + by) / 2;
+    let nx = -(by - ay), ny = bx - ax;
+    const nl = Math.hypot(nx, ny) || 1;
+    nx = (nx / nl) * -side; ny = (ny / nl) * -side;
+    const L = 34, bob = Math.sin(time * 4) * 4;
+    const sx = cx - nx * (L - bob), sy = cy - ny * (L - bob), ex = cx + nx * (L + bob), ey = cy + ny * (L + bob);
+    h.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 3, color: 0xffffff, alpha: 0.75, cap: 'round' });
+    const px = -ny, py = nx;
+    h.poly([ex + nx * 10, ey + ny * 10, ex + px * 7, ey + py * 7, ex - px * 7, ey - py * 7]).fill({ color: 0xffffff, alpha: 0.85 });
   }
 
   destroy() {

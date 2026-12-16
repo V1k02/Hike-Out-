@@ -5,14 +5,14 @@
    "id": "cape-1",
    "venue": "cape",
    "seed": 4017,
-   "par": 51,
+   "par": 90,
    "name": "Squall Line",
-   "blurb": "Your first race against the fleet.",
+   "blurb": "Storm racing: windward–leeward against a full-strength fleet.",
    "bounds": [
     -1050,
-    -1500,
+    -1550,
     2300,
-    2100
+    2150
    ],
    "wind": {
     "from": 10,
@@ -75,41 +75,54 @@
    ],
    "start": {
     "a": [
-     300,
-     0
+     296,
+     122
     ],
     "b": [
-     -300,
-     0
+     -176,
+     38
     ]
+   },
+   "boat": {
+    "x": -18,
+    "y": 178,
+    "heading": 320
    },
    "marks": [
     {
-     "x": 0,
-     "y": -1050,
-     "round": "port"
+     "x": 242,
+     "y": -954,
+     "round": "port",
+     "label": "1"
     },
     {
-     "x": 80,
-     "y": -180,
-     "round": "port"
+     "x": -21,
+     "y": -178,
+     "round": "port",
+     "gate": [
+      225,
+      -135
+     ],
+     "label": "2"
+    },
+    {
+     "x": 242,
+     "y": -954,
+     "round": "port",
+     "label": "1"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 120,
-    "heading": 50
-   },
+   "courseName": "Windward–Leeward",
    "rivals": 2,
    "tips": [
-    "Rival boats! Beat the fleet to the finish for the gold star."
+    "These rivals sail hard. Win the race for the gold star."
    ]
   },
   {
    "id": "cape-2",
    "venue": "cape",
    "seed": 4034,
-   "par": 81,
+   "par": 62,
    "name": "Lighthouse",
    "blurb": "Round the point beneath the lighthouse.",
    "bounds": [
@@ -237,7 +250,7 @@
    "id": "cape-3",
    "venue": "cape",
    "seed": 4051,
-   "par": 80,
+   "par": 72,
    "name": "Rip Current",
    "blurb": "A rip runs off the headland.",
    "bounds": [
@@ -346,6 +359,7 @@
      "round": "port"
     }
    ],
+   "courseName": "Triangle",
    "boat": {
     "x": -40,
     "y": 170,
@@ -357,14 +371,14 @@
    "id": "cape-4",
    "venue": "cape",
    "seed": 4068,
-   "par": 122,
+   "par": 95,
    "name": "Shifting Storm",
-   "blurb": "Big shifts. Big gusts. Four rivals.",
+   "blurb": "Trapezoid inner loop. Big shifts, big gusts, four rivals.",
    "bounds": [
     -1050,
-    -1600,
-    2300,
-    2200
+    -1650,
+    2400,
+    2250
    ],
    "wind": {
     "from": 0,
@@ -426,20 +440,20 @@
     },
     {
      "pts": [
-      748,
-      -600,
-      710,
-      -673,
-      726,
-      -769,
-      812,
-      -818,
-      870,
-      -761,
-      892,
-      -681,
-      833,
-      -601
+      1103,
+      -409,
+      1070,
+      -475,
+      1085,
+      -561,
+      1162,
+      -607,
+      1213,
+      -556,
+      1232,
+      -483,
+      1178,
+      -411
      ],
      "kind": "rock",
      "trees": 1
@@ -447,50 +461,80 @@
    ],
    "start": {
     "a": [
-     300,
-     0
+     580,
+     60
     ],
     "b": [
-     -300,
-     0
+     120,
+     60
+    ]
+   },
+   "boat": {
+    "x": 290,
+    "y": 170,
+    "heading": 310
+   },
+   "finish": {
+    "a": [
+     -35,
+     -3
+    ],
+    "b": [
+     -35,
+     -255
     ]
    },
    "marks": [
     {
-     "x": 0,
-     "y": -1150,
-     "round": "port"
+     "x": 280,
+     "y": -990,
+     "round": "port",
+     "label": "1"
     },
     {
-     "x": 60,
-     "y": -200,
-     "round": "port"
+     "x": 160,
+     "y": -192,
+     "round": "port",
+     "gate": [
+      400,
+      -192
+     ],
+     "label": "4"
     },
     {
-     "x": 0,
-     "y": -1150,
-     "round": "port"
+     "x": 280,
+     "y": -990,
+     "round": "port",
+     "label": "1"
+    },
+    {
+     "x": -308,
+     "y": -822,
+     "round": "port",
+     "label": "2"
+    },
+    {
+     "x": -188,
+     "y": -150,
+     "round": "port",
+     "label": "3p"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 120,
-    "heading": 310
-   },
+   "courseName": "Trapezoid · Inner loop",
    "rivals": 4
   },
   {
    "id": "cape-5",
    "venue": "cape",
    "seed": 4085,
-   "par": 164,
+   "par": 92,
    "name": "Cape Crown",
-   "blurb": "The championship. Everything at once.",
+   "blurb": "The championship: trapezoid outer loop. Everything at once.",
    "bounds": [
     -1050,
-    -1700,
-    2600,
-    2300
+    -1800,
+    2700,
+    2400
    ],
    "wind": {
     "from": 15,
@@ -566,40 +610,20 @@
     },
     {
      "pts": [
-      655,
-      -1150,
-      587,
-      -1176,
-      575,
-      -1269,
-      605,
-      -1357,
-      686,
-      -1367,
-      732,
-      -1279,
-      735,
-      -1168
-     ],
-     "kind": "rock",
-     "trees": 1
-    },
-    {
-     "pts": [
-      1298,
-      -176,
-      1236,
-      -133,
-      1169,
-      -142,
-      1111,
-      -185,
-      1127,
-      -255,
-      1199,
-      -292,
-      1275,
-      -251
+      1454,
+      -1208,
+      1387,
+      -1232,
+      1375,
+      -1317,
+      1406,
+      -1398,
+      1486,
+      -1407,
+      1532,
+      -1327,
+      1535,
+      -1225
      ],
      "kind": "rock",
      "trees": 1
@@ -607,41 +631,66 @@
    ],
    "start": {
     "a": [
-     320,
-     150
+     670,
+     198
     ],
     "b": [
-     -320,
-     150
+     225,
+     79
+    ]
+   },
+   "boat": {
+    "x": 361,
+    "y": 229,
+    "heading": 325
+   },
+   "finish": {
+    "a": [
+     78,
+     -29
+    ],
+    "b": [
+     147,
+     -284
     ]
    },
    "marks": [
     {
-     "x": -120,
-     "y": -1250,
-     "round": "port"
+     "x": 665,
+     "y": -943,
+     "round": "port",
+     "label": "1"
     },
     {
-     "x": 1050,
-     "y": -650,
-     "round": "port"
+     "x": 24,
+     "y": -932,
+     "round": "port",
+     "label": "2"
     },
     {
-     "x": 80,
-     "y": -80,
-     "round": "port"
+     "x": -274,
+     "y": -283,
+     "round": "port",
+     "gate": [
+      -42,
+      -221
+     ],
+     "label": "3"
     },
     {
-     "x": -120,
-     "y": -1250,
-     "round": "port"
+     "x": 24,
+     "y": -932,
+     "round": "port",
+     "label": "2"
+    },
+    {
+     "x": -42,
+     "y": -221,
+     "round": "port",
+     "label": "3p"
     }
    ],
-   "boat": {
-    "x": -40,
-    "y": 270,
-    "heading": 50
-   },
+   "courseName": "Trapezoid · Outer loop",
    "rivals": 5
   }
  ]

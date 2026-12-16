@@ -132,8 +132,11 @@ export class World {
         this.camera.shake = Math.max(this.camera.shake, Math.min(0.5, (ev.ev.power ?? 0) * 0.8));
       }
     } else if (ev.kind === 'course' && ev.ev.type === 'round') {
-      const bi = this.courseView.markBuoy[ev.ev.index];
-      if (ev.who.isPlayer) this.water.pulseMark(bi);
+      const i = ev.ev.index;
+      if (ev.who.isPlayer) {
+        this.water.pulseMark(this.courseView.markBuoy[i]);
+        if (this.courseView.gateBuoy[i] !== undefined) this.water.pulseMark(this.courseView.gateBuoy[i]);
+      }
     }
   }
 

@@ -92,12 +92,18 @@ void main() {
   vec2 wdir = uWind;
   vec2 wper = vec2(-wdir.y, wdir.x);
   vec2 q = vec2(dot(wp, wper), dot(wp, wdir));
+  // Ripple coverage is patchy: streaky rippled lanes and glassy calm patches drift downwind.
+  float covN = fbm3(vec2(q.x * 0.0017, q.y * 0.0009 - t * (0.03 + uWindSpeed * 0.035)) + 11.0);
+  float cov = smoothstep(0.3, 0.72, covN);
+  float rippleAmt = mix(0.22, 1.0, cov);
   vec2 rq = vec2(q.x * 0.0105, q.y * 0.021 - t * (0.35 + uWindSpeed * 0.4));
   float warp = vnoise(rq * 0.55 + t * 0.05);
   float r1 = fbm3(rq + warp * 1.4);
   float band = smoothstep(0.4, 0.64, r1);
-  col = mix(col * 0.935, col * 1.055, band);
-  float crest = smoothstep(0.03, 0.0, abs(r1 - 0.66)) * smoothstep(0.1, 0.7, depth);
+  col = mix(col, mix(col * 0.935, col * 1.055, band), rippleAmt);
+  // glassy calm water reflects a little more sky
+  col = mix(col, col * 1.05 + uGlint * 0.02, (1.0 - cov) * 0.55 * smoothstep(40.0, 160.0, sd));
+  float crest = smoothstep(0.03, 0.0, abs(r1 - 0.66)) * smoothstep(0.1, 0.7, depth) * cov;
   col += crest * 0.055 * (0.6 + 0.5 * uWindSpeed) * uDetail;
 
   // ---- swell ----------------------------------------------------------------
@@ -116,25 +122,37 @@ void main() {
     col = mix(col, uFoam, line * 0.38 * min(uWaves, 1.2));
   }
 
-  // ---- gusts: dark rippled patches -----------------------------------------
+  // ---- gusts: dark, densely rippled patches stretched downwind ------------
   float gsum = 0.0;
+  float gfront = 0.0;
   for (int i = 0; i < ${MAX_GUSTS}; i++) {
     vec4 G = uGusts[i];
     if (G.z <= 0.0) continue;
     vec2 dv = wp - G.xy;
-    float d = length(dv) / G.z;
-    if (d > 1.4) continue;
-    float edge = 0.7 + 0.45 * vnoise(dv * 0.011 + float(i) * 7.13);
-    gsum += G.w * (1.0 - smoothstep(0.2 * edge, edge, d));
+    float al = dot(dv, wdir), ac = dot(dv, wper);
+    float d = length(vec2(ac, al * 0.72)) / G.z;
+    if (d > 1.5) continue;
+    float fi = float(i) * 7.13;
+    // ragged, slowly morphing outline
+    float edge = 0.62 + 0.55 * fbm3(vec2(ac, al) * 0.0075 + fi + t * 0.04);
+    float core = 1.0 - smoothstep(0.25 * edge, edge, d);
+    gsum += G.w * core;
+    // the downwind leading edge is the crispest
+    gfront += G.w * smoothstep(0.0, 0.5, al / G.z) * smoothstep(edge * 0.75, edge * 0.95, d) * (1.0 - smoothstep(edge * 0.95, edge * 1.08, d));
   }
   gsum = clamp(gsum, 0.0, 1.0);
-  if (gsum > 0.001) {
-    // cat's paws: short ripple fronts across the wind, racing downwind
+  if (gsum > 0.001 || gfront > 0.001) {
+    // fine "scratched" ripples across the wind, racing downwind
+    float fine = vnoise(vec2(q.x * 0.08, q.y * 0.3 - t * 5.5));
+    float fine2 = vnoise(vec2(q.x * 0.045 + 5.1, q.y * 0.17 - t * 3.6));
+    float tex = smoothstep(0.35, 0.8, fine * 0.6 + fine2 * 0.5);
     float cp = vnoise(vec2(q.x * 0.02, q.y * 0.02 - t * 0.6));
-    float cp2 = vnoise(vec2(q.x * 0.05, q.y * 0.03 - t * 1.4) + 3.7);
     float fronts = 0.5 + 0.5 * sin(q.y * 0.32 - t * 7.0 + cp * 7.0 + sin(q.x * 0.04) * 1.5);
-    float paws = smoothstep(0.55, 0.95, fronts) * smoothstep(0.3, 0.7, cp2);
-    col = mix(col, uGust, gsum * (0.38 + 0.32 * paws));
+    float paws = smoothstep(0.55, 0.95, fronts) * smoothstep(0.3, 0.7, fine2);
+    float amt = gsum * (0.42 + 0.3 * tex + 0.2 * paws) + clamp(gfront, 0.0, 1.0) * 0.22;
+    col = mix(col, uGust, clamp(amt, 0.0, 0.85));
+    // tiny bright ripple tops inside the gust
+    col += uFoam * gsum * smoothstep(0.82, 0.97, fine) * 0.05 * uDetail;
   }
 
   // ---- sun glints: tiny twinkling sparkles riding the ripple crests ---------
@@ -153,7 +171,7 @@ void main() {
     sparkle += tw * star * step(0.72, h);
     gp = gp * 1.31 + 7.7;
   }
-  float sunMask = smoothstep(0.48, 0.78, big) * (0.25 + 0.75 * band) * smoothstep(20.0, 120.0, sd);
+  float sunMask = smoothstep(0.48, 0.78, big) * (0.25 + 0.75 * band) * (0.35 + 0.65 * cov) * smoothstep(20.0, 120.0, sd);
   col += uGlint * clamp(sparkle, 0.0, 1.2) * sunMask * uGlintAmt * (1.0 - gsum * 0.7) * uDetail * 0.9;
 
   // ---- shore foam -----------------------------------------------------------

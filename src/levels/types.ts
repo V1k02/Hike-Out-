@@ -45,6 +45,16 @@ export interface MarkData {
   x: number;
   y: number;
   round: Rounding;
+  /** Second buoy: makes this a GATE — sail between the two buoys (then round either). */
+  gate?: P2;
+  /** Display name, e.g. "1", "3p". Gates show "<label>s/<label>p". Defaults to its order. */
+  label?: string;
+}
+
+/** Drill levels: no course, just perform a manoeuvre N times. */
+export interface Objective {
+  kind: 'tacks' | 'gybes';
+  count: number;
 }
 
 export interface LevelData {
@@ -59,7 +69,8 @@ export interface LevelData {
   /** Swell strength 0..1.5. */
   waves?: number;
   land: LandPiece[];
-  start: { a: P2; b: P2 };
+  /** Start line (a = committee boat end, b = pin). Omitted for drills. */
+  start?: { a: P2; b: P2 };
   finish?: { a: P2; b: P2 };
   marks: MarkData[];
   boat: { x: number; y: number; heading: number };
@@ -67,6 +78,14 @@ export interface LevelData {
   par: number;
   laylines?: boolean;
   rivals?: number;
+  /** Rival skill range (0..1). Lower = slower, sloppier. Default [0.82, 0.98]. */
+  rivalSkill?: [number, number];
+  /** Place needed for the race star when there are rivals (default 1). */
+  goalPlace?: number;
+  /** Drill objective (replaces the course). */
+  objective?: Objective;
+  /** Course type shown on the course board, e.g. "Trapezoid · Outer loop". */
+  courseName?: string;
   /** Tutorial tips shown at the start (and optionally later). */
   tips?: string[];
   /** Short flavour text on the chart. */

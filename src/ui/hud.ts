@@ -24,6 +24,8 @@ export interface HudState {
   tight: number;
   stamina: number;
   hiking: number;
+  /** 0..1 reaching power zone with good trim. */
+  power: number;
 }
 
 const arc = (r: number, a0: number, a1: number) => {
@@ -51,6 +53,8 @@ export class Hud {
   private windArrow: SVGGElement;
   private windBoat: SVGGElement;
   private windKn: HTMLDivElement;
+  private windPz: SVGGElement;
+  private speedBox!: HTMLDivElement;
   private trimSweet: HTMLDivElement;
   private trimHandle: HTMLDivElement;
   private stamina: HTMLDivElement;
@@ -65,7 +69,10 @@ export class Hud {
   private coachTimer = 0;
   muteBtn: HTMLButtonElement;
 
-  constructor(opts: { onPause: () => void; onMute: () => void; muted: boolean; total: number; rivals: number }) {
+  private finishPip: boolean;
+
+  constructor(opts: { onPause: () => void; onMute: () => void; muted: boolean; total: number; rivals: number; progressLabel?: string; finishPip?: boolean }) {
+    this.finishPip = opts.finishPip ?? true;
     this.timeNum = h('span', { class: 'num' }, '0:00.0');
     this.pen = h('span', { class: 'pen' });
     this.pips = h('div', { class: 'pips' });
@@ -90,6 +97,9 @@ export class Hud {
     const windSvg = `
       <svg viewBox="-50 -50 100 100">
         <circle r="46" fill="#eef6f8" stroke="#d1e1e6" stroke-width="2"/>
+        <g class="pz" stroke="rgba(47,191,113,0.55)" stroke-width="7" fill="none">
+          <path d="${arc(40, 75, 120)}"/><path d="${arc(40, -120, -75)}"/>
+        </g>
         <path class="nogo" fill="rgba(255,77,77,0.28)" stroke="rgba(255,77,77,0.6)" stroke-width="1"/>
         <g fill="#9ab7c2">${[0, 90, 180, 270].map((a) => `<rect x="-1" y="-45" width="2" height="6" transform="rotate(${a})"/>`).join('')}</g>
         <text y="-30" text-anchor="middle" font-family="Fredoka" font-weight="600" font-size="10" fill="#9ab7c2">N</text>
@@ -101,6 +111,7 @@ export class Hud {
     this.windNoGo = this.windBox.querySelector('.nogo') as SVGPathElement;
     this.windArrow = this.windBox.querySelector('.warrow') as SVGGElement;
     this.windBoat = this.windBox.querySelector('.boat') as SVGGElement;
+    this.windPz = this.windBox.querySelector('.pz') as SVGGElement;
 
     this.trimSweet = h('div', { class: 'sweet' });
     this.trimHandle = h('div', { class: 'handle' });
@@ -124,12 +135,12 @@ export class Hud {
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'tl' },
         h('div', { class: 'card timer' }, this.timeNum, this.pen),
-        h('div', { class: 'card progress' }, h('span', {}, 'Course'), this.pips),
+        h('div', { class: 'card progress' }, h('span', {}, opts.progressLabel ?? 'Course'), this.pips),
         this.placeEl,
       ),
       h('div', { class: 'tr' }, this.muteBtn, iconButton(ICONS.pause, opts.onPause, 'Pause')),
       h('div', { class: 'bl' },
-        h('div', { class: 'card gauge speed' }, h('div', {}, this.speedNum, h('span', { class: 'unit' }, ' kn')), h('div', { class: 'lbl' }, 'Speed')),
+        (this.speedBox = h('div', { class: 'card gauge speed' }, h('div', { class: 'pw' }, 'POWER'), h('div', {}, this.speedNum, h('span', { class: 'unit' }, ' kn')), h('div', { class: 'lbl' }, 'Speed'))),
         this.heelBox,
       ),
       h('div', { class: 'br' }, this.windBox, trim),
@@ -154,7 +165,7 @@ export class Hud {
         const cls = !s.started ? '' : i < s.next ? 'done' : i === s.next ? 'next' : '';
         this.pips.append(h('div', { class: `pip ${cls}` }));
       }
-      this.pips.append(h('div', { class: `pip finish ${s.onFinish ? 'next' : ''}` }));
+      if (this.finishPip) this.pips.append(h('div', { class: `pip finish ${s.onFinish ? 'next' : ''}` }));
     }
     if (s.fleet > 1) {
       const pl = `${ordinal(s.place)} / ${s.fleet}`;
@@ -175,6 +186,9 @@ export class Hud {
     }
     this.windNoGo.setAttribute('transform', `rotate(${wf.toFixed(1)})`);
     this.windArrow.setAttribute('transform', `rotate(${wf.toFixed(1)})`);
+    this.windPz.setAttribute('transform', `rotate(${wf.toFixed(1)})`);
+    this.speedBox.classList.toggle('power', s.power > 0.6);
+    this.windBox.classList.toggle('inpower', s.power > 0.6);
     this.windBoat.setAttribute('transform', `rotate(${((s.heading * 180) / Math.PI).toFixed(1)})`);
     const kn = `${s.windKn.toFixed(0)} kn${s.gust > 0.25 ? ' · gust!' : ''}`;
     if (kn !== this.last.kn) { this.windKn.textContent = kn; this.last.kn = kn; }

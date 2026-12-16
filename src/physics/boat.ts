@@ -15,12 +15,17 @@ export interface BoatInput {
 export const emptyInput = (): BoatInput => ({ steer: 0, trim: 0, sheetAbs: null, hike: false });
 
 export type BoatEventType = 'tack' | 'gybe' | 'boomCross' | 'capsize' | 'righted' | 'hitMark' | 'hitLand' | 'hitBoat';
-export interface BoatEvent { type: BoatEventType; power?: number }
+export interface BoatEvent { type: BoatEventType; power?: number; /** gybe: boom angle as fraction of fully eased. */ mag?: number }
 
 /** Optimal boom angle (deg) for a true wind angle (deg). */
 export const optimalBoom = (atwaDeg: number) => table(PHYSICS.trimCurve, atwaDeg);
 /** Optimal sheet value (0 tight .. 1 eased) for a true wind angle (deg). */
 export const optimalSheet = (atwaDeg: number) => invLerp(PHYSICS.boomMin, PHYSICS.boomMax, optimalBoom(atwaDeg));
+/** 0..1: how far a true wind angle (deg) is inside the reaching "power zone". */
+export const powerZone = (atwaDeg: number) =>
+  smoothstep(PHYSICS.powerZone[0] - 14, PHYSICS.powerZone[0], atwaDeg) *
+  (1 - smoothstep(PHYSICS.powerZone[1], PHYSICS.powerZone[1] + 18, atwaDeg));
+
 /** First polar angle with non-zero speed = edge of the no-go zone (deg). */
 export const noGoAngle = (cfg: BoatConfig) => {
   for (const [a, v] of cfg.polar) if (v > 0) return a - 1;
@@ -66,6 +71,12 @@ export class BoatSim {
   /** Signed trim error (deg): + too loose, - too tight. */
   trimErr = 0;
   sailingSide = 1;
+  /** 0..1 how much of the rudder's full turn rate is available at the current speed. */
+  turnAuthority = 1;
+  /** 0..1 in the power zone (reaching) with good trim. */
+  power = 0;
+  /** Speed handicap (rivals on easy levels sail a bit slower). */
+  perf = 1;
   frozen = false;
   noGo: number;
   events: BoatEvent[] = [];
@@ -111,7 +122,10 @@ export class BoatSim {
     const steerIn = this.frozen ? input.steer * 0.25 : input.steer;
     this.rudder += (steerIn - this.rudder) * damp(cfg.rudderResponse, dt);
     const speedFrac = clamp(this.speed / (cfg.maxSpeed * 0.5), 0, 1);
-    let turn = cfg.turnRate * DEG * this.rudder * lerp(cfg.minTurn, 1, speedFrac);
+    // Rudder authority grows with water flow: fast boats tack quickly, slow ones barely turn.
+    const flow = Math.pow(clamp(this.speed / (cfg.maxSpeed * PHYSICS.fullTurnSpeed), 0, 1), PHYSICS.turnCurve);
+    this.turnAuthority = lerp(cfg.minTurn, 1, flow);
+    let turn = cfg.turnRate * DEG * this.rudder * this.turnAuthority;
     // weather helm: heeled boats round up toward the wind
     turn += Math.sign(this.twa) * this.heel * this.heel * cfg.weatherHelm * DEG;
     this.heading = wrapAngle(this.heading + turn * dt);
@@ -137,7 +151,7 @@ export class BoatSim {
         this.boomStiff = 75;
         this.heelVel += PHYSICS.gybeKick * cfg.gybeRisk * power * (1 - 0.35 * this.hiking);
         this.speed *= 0.97;
-        this.events.push({ type: 'gybe', power });
+        this.events.push({ type: 'gybe', power, mag: boomMag });
       }
     }
     const side = atwa > this.noGo ? Math.sign(this.twa) || 1 : this.sailingSide;
@@ -173,6 +187,7 @@ export class BoatSim {
     const e = err > 0 ? err / wWin : err / tWin;
     this.trimEff = Math.max(PHYSICS.minTrimEff, Math.exp(-e * e));
     this.polarF = table(cfg.polar, atwaDeg);
+    this.power = powerZone(atwaDeg) * smoothstep(0.55, 0.85, this.trimEff);
 
     const windF = Math.pow(Math.max(0.05, w.speed), PHYSICS.windSpeedExponent);
     const heelDrag = 1 - PHYSICS.heelDragMax * smoothstep(PHYSICS.heelDragStart, 1, this.heel);
@@ -185,8 +200,10 @@ export class BoatSim {
       const upwind = 1 - smoothstep(50, 100, atwaDeg);
       waveF = 1 + env.waves * (downwind * 0.16 * Math.max(0, s) - upwind * 0.05 * (1 + s) * 0.5);
     }
-    const target_v = this.frozen ? 0 : cfg.maxSpeed * this.polarF * this.trimEff * windF * heelDrag * waveF;
-    const rate = target_v > this.speed ? cfg.accel : cfg.decel + (inIrons ? PHYSICS.ironsDecel : 0);
+    const target_v = this.frozen ? 0 : cfg.maxSpeed * this.perf * this.polarF * this.trimEff * windF * heelDrag * waveF;
+    const rate = target_v > this.speed
+      ? cfg.accel * (1 + PHYSICS.powerAccel * this.power)
+      : cfg.decel + (inIrons ? PHYSICS.ironsDecel : 0);
     this.speed += (target_v - this.speed) * damp(rate, dt);
     this.speed *= 1 - Math.abs(this.rudder) * cfg.turnDrag * speedFrac * dt;
     if (this.speed < 0) this.speed = 0;

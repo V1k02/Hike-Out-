@@ -22,6 +22,7 @@ for (const venue of ['lake', 'estuary', 'sea', 'cape']) {
   const file = JSON.parse(readFileSync(url, 'utf8')) as VenueFile;
   for (const level of file.levels) {
     if (only.length && !only.includes(level.id)) continue;
+    if (level.objective) { console.log(`· ${level.id.padEnd(10)} ${level.name.padEnd(16)} drill — par set by hand (${level.par}s)`); continue; }
     const times: number[] = [];
     let capsizes = 0, hits = 0, ok = true;
     for (let run = 0; run < 3; run++) {
@@ -31,6 +32,8 @@ for (const venue of ['lake', 'estuary', 'sea', 'cape']) {
       let t = 0;
       while (race.phase !== 'done' && t < 500) { race.update(dt); t += dt; }
       const p = race.player!;
+      // keep the clock running until the rivals are home too (for their times)
+      while (t < 700 && race.entrants.some((e) => !e.tracker.finished)) { race.phase = 'racing'; race.update(dt); t += dt; }
       if (!p.tracker.finished) {
         ok = false;
         console.log(`  ✗ ${level.id} run ${run}: DNF at mark ${p.tracker.next}/${p.tracker.total} started=${p.tracker.started} pos=(${p.boat.x.toFixed(0)},${p.boat.y.toFixed(0)})`);
@@ -41,8 +44,8 @@ for (const venue of ['lake', 'estuary', 'sea', 'cape']) {
       hits += p.tracker.markHits;
       const rivals = race.entrants.filter((e) => !e.isPlayer);
       if (rivals.length && run === 0) {
-        const rt = rivals.map((r) => (r.tracker.finished ? r.tracker.finishTime.toFixed(1) : 'DNF')).join(', ');
-        console.log(`    rivals: ${rt}`);
+        const rt = rivals.map((r) => (r.tracker.finished ? r.tracker.finishTime.toFixed(1) : `DNF@${r.tracker.next}`)).join(', ');
+        console.log(`    you ${p.tracker.finishTime.toFixed(1)} · rivals: ${rt}`);
       }
     }
     if (!ok) { failures++; continue; }

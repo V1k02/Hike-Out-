@@ -98,6 +98,12 @@ h1, h2, h3, .num, button { font-family: 'Fredoka', 'Nunito', sans-serif; }
 .gauge { padding: 10px 14px 10px; display: flex; flex-direction: column; align-items: center; }
 .gauge .lbl { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: var(--ink-soft); text-transform: uppercase; }
 .speed .num { font-size: 32px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.speed { position: relative; transition: box-shadow 0.25s; }
+.speed .pw { position: absolute; top: -11px; left: 50%; transform: translateX(-50%) scale(0.6); opacity: 0; padding: 2px 8px; border-radius: 10px; background: #2fbf71; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; transition: opacity 0.2s, transform 0.25s cubic-bezier(.3,1.6,.5,1); }
+.speed.power { box-shadow: var(--shadow), 0 0 0 3px rgba(47, 191, 113, 0.45); }
+.speed.power .pw { opacity: 1; transform: translateX(-50%) scale(1); }
+.wind .pz { transition: stroke 0.3s; }
+.wind.inpower .pz { stroke: rgba(47, 191, 113, 0.95); }
 .speed .unit { font-size: 13px; font-weight: 800; color: var(--ink-soft); }
 .heel svg { width: 132px; height: 74px; overflow: visible; }
 .heel.danger { animation: shake 0.25s infinite; }
@@ -152,7 +158,28 @@ h1, h2, h3, .num, button { font-family: 'Fredoka', 'Nunito', sans-serif; }
 .panel .sub { color: var(--ink-soft); font-weight: 700; margin-bottom: 18px; }
 .panel .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
 
-.intro { max-width: min(520px, 92vw); text-align: left; }
+.intro { max-width: min(860px, 94vw); text-align: left; max-height: calc(100vh - 24px); overflow-y: auto; }
+.intro .cols { display: flex; gap: 22px; align-items: flex-start; }
+.intro .col { flex: 1 1 0; min-width: 0; }
+.course-board { flex: 0 0 340px; display: flex; flex-direction: column; gap: 6px; }
+.course-board svg { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: inset 0 0 0 2px rgba(18,69,92,0.08); }
+.course-board .seq { font-size: 12.5px; font-weight: 800; color: var(--ink-soft); line-height: 1.4; display: flex; flex-direction: column; }
+.course-board .seq b { color: var(--ink); font-size: 13.5px; }
+.cm-lbl { font-family: "Fredoka", sans-serif; font-weight: 600; fill: #4f7584; letter-spacing: 0.5px; paint-order: stroke; stroke: #d4ecf2; stroke-width: 3px; stroke-linejoin: round; }
+.cm-mark { font-family: 'Fredoka', sans-serif; font-weight: 600; fill: #12455c; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.intro .chip.goal { background: #2fbf71; color: #fff; }
+@media (max-width: 720px) {
+  .intro .cols { flex-direction: column-reverse; gap: 12px; }
+  .course-board { flex-basis: auto; width: 100%; max-width: 360px; align-self: center; }
+}
+@media (max-height: 520px) and (min-width: 721px) {
+  .course-board { flex-basis: 260px; }
+}
+.minimap { position: absolute; top: calc(72px + var(--safe-t, 0px)); right: calc(16px + var(--safe-r)); width: 150px; height: 150px; padding: 0; overflow: hidden; cursor: pointer; transition: width 0.25s, height 0.25s, opacity 0.25s; opacity: 0.94; }
+.minimap svg { width: 100%; height: 100%; display: block; }
+.minimap.mini { width: 44px; height: 44px; opacity: 0.8; }
+.is-touch .minimap { width: 120px; height: 120px; }
+.is-touch .minimap.mini { width: 40px; height: 40px; }
 .intro .venue { font-weight: 800; color: var(--coral); text-transform: uppercase; letter-spacing: 1.5px; font-size: 13px; }
 .intro h2 { margin-top: 2px; }
 .intro ul { padding-left: 0; list-style: none; margin: 14px 0 0; display: flex; flex-direction: column; gap: 10px; }

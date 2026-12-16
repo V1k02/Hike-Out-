@@ -2,6 +2,9 @@ import { WIND } from '../config';
 import { DEG, TAU, noise1, rng, smoothstep, type Rng } from '../core/math';
 import type { GustSettings, WindSettings } from '../levels/types';
 
+/** Gust patches are longer along the wind: along-wind distance is scaled by this. */
+const GUST_STRETCH = 0.72;
+
 export interface Gust {
   x: number;
   y: number;
@@ -109,9 +112,12 @@ export class WindField {
     let speed = this.baseSpeed;
     let from = this.from;
     let gust = 0;
+    const tx = this.towardX, ty = this.towardY;
     for (const g of this.gusts) {
       const dx = x - g.x, dy = y - g.y;
-      const d2 = dx * dx + dy * dy;
+      // same stretched-downwind shape as the water shader draws
+      const al = (dx * tx + dy * ty) * GUST_STRETCH, ac = -dx * ty + dy * tx;
+      const d2 = al * al + ac * ac;
       if (d2 > g.r * g.r) continue;
       const d = Math.sqrt(d2) / g.r;
       const f = (1 - smoothstep(0.3, 1, d)) * WindField.envelope(g);
