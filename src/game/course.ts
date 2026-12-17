@@ -30,6 +30,8 @@ export interface Course {
   courseSide: number;
   /** Drill level: no start/finish line, finish comes from the objective. */
   drill: boolean;
+  /** Flying start (lessons): already racing, only a finish line (start === finish). */
+  flying: boolean;
 }
 
 const mkLine = (a: [number, number], b: [number, number]): Line => ({
@@ -44,12 +46,14 @@ export const markCentre = (m: { x: number; y: number; gate?: { x: number; y: num
 };
 
 export function buildCourse(level: LevelData): Course {
-  const drill = !level.start;
+  const drill = !level.start && !!level.objective;
+  const flying = !level.start && !level.objective && !!level.finish;
   const st = level.start ?? { a: [level.boat.x - 1, level.boat.y] as [number, number], b: [level.boat.x + 1, level.boat.y] as [number, number] };
-  const start = mkLine(st.a, st.b);
+  let start = mkLine(st.a, st.b);
   const finish = level.finish ? mkLine(level.finish.a, level.finish.b) : start;
+  if (flying) start = finish;
   const pts: { x: number; y: number }[] = [
-    { x: start.cx, y: start.cy },
+    flying ? { x: level.boat.x, y: level.boat.y } : { x: start.cx, y: start.cy },
     ...level.marks.map(markCentre),
     { x: finish.cx, y: finish.cy },
   ];
@@ -95,12 +99,13 @@ export function buildCourse(level: LevelData): Course {
   });
   const first = pts[1];
   const courseSide = sideOf(start.ax, start.ay, start.bx, start.by, first.x, first.y) || 1;
-  return { marks, start, finish, courseSide, drill };
+  return { marks, start, finish, courseSide, drill, flying };
 }
 
 /** Competition-style course sequence, e.g. "Start – 1 – 4s/4p – 1 – Finish". */
 export function courseSequence(c: Course): string {
   if (c.drill) return '';
+  if (c.flying) return [...c.marks.map((m) => m.label), 'Finish'].join(' – ');
   return ['Start', ...c.marks.map((m) => m.label + (m.gate ? '' : m.round === 'port' ? '' : ' (stbd)')), 'Finish'].join(' – ');
 }
 
@@ -130,7 +135,7 @@ export class CourseTracker {
 
   constructor(course: Course) {
     this.course = course;
-    if (course.drill) this.started = true;
+    if (course.drill || course.flying) this.started = true;
   }
 
   get total() { return this.course.marks.length; }

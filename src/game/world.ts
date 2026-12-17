@@ -1,4 +1,4 @@
-import { Container, Text, type Application } from 'pixi.js';
+import { Container, Graphics, Text, type Application } from 'pixi.js';
 import { BOATS, WIND, type BoatId } from '../config';
 import { clamp, formatTime } from '../core/math';
 import type { LevelData } from '../levels/types';
@@ -15,7 +15,7 @@ import { getTextures } from '../render/textures';
 import { WaterLayer } from '../render/water';
 import { WakeTrail } from '../render/wakeTrail';
 import { GhostPlayer, type GhostData } from './ghost';
-import { Race, type Entrant, type RaceEvent } from './race';
+import { Race, SHADOW_LENGTHS, shadowHalf, type Entrant, type RaceEvent } from './race';
 
 /** A playable/renderable level: the race simulation plus every visual layer. */
 export class World {
@@ -32,6 +32,8 @@ export class World {
   courseView: CourseView;
   boatViews: BoatView[] = [];
   private boatsLayer = new Container();
+  /** Rules School overlays: wind shadows and mark zones. */
+  private lessonFx = new Graphics();
   private ghost: { player: GhostPlayer; boat: BoatSim; view: BoatView } | null = null;
   private labels: { e: Entrant; t: Text; owed: number; ocs: boolean }[] = [];
   wake = new ParticleLayer(300);
@@ -84,7 +86,7 @@ export class World {
 
     this.worldLayer.addChild(
       this.currentFx.container, this.trail.g, this.wake.container, this.land.container,
-      this.courseView.container, boats, this.spray.container, this.streaks.container,
+      this.courseView.container, this.lessonFx, boats, this.spray.container, this.streaks.container,
     );
     this.lighting = new Lighting(this.venue);
     this.lighting.onThunder = (d, p) => this.onThunder?.(d, p);
@@ -261,6 +263,7 @@ export class World {
         L.t.style.fill = owed > 0 || ocs ? 0xffb199 : 0xffffff;
       }
     }
+    this.drawLessonFx(time);
     const p = this.race.player ?? this.follow;
     const tr = p?.tracker;
     this.courseView.update(
@@ -269,6 +272,42 @@ export class World {
       p ? { x: p.boat.x, y: p.boat.y } : null,
     );
     this.lighting.update(dt, this.w, this.h, cam.viewX, cam.viewY, cam.zoom, time, env.wind.towardX, env.wind.towardY, env.wind.baseSpeed);
+  }
+
+  private drawLessonFx(time: number) {
+    const lesson = this.level.lesson;
+    const g = this.lessonFx;
+    g.clear();
+    if (!lesson) return;
+    if (lesson.shadows) {
+      // each rival's wind shadow: soft dark bands fading downwind
+      for (const e of this.race.entrants) {
+        if (e.isPlayer) continue;
+        const c = this.race.shadowCone(e);
+        if (!c) continue;
+        const px = -c.ay, py = c.ax;
+        const bands = 6, reach = SHADOW_LENGTHS * c.L;
+        for (let i = 0; i < bands; i++) {
+          const a0 = 0.3 * c.L + (reach - 0.3 * c.L) * (i / bands), a1 = 0.3 * c.L + (reach - 0.3 * c.L) * ((i + 1) / bands);
+          const h0 = shadowHalf(c.L, a0) * 0.8, h1 = shadowHalf(c.L, a1) * 0.8;
+          const pt = (a: number, l: number) => [c.x + c.ax * a + px * l, c.y + c.ay * a + py * l];
+          g.poly([...pt(a0, -h0), ...pt(a1, -h1), ...pt(a1, h1), ...pt(a0, h0)]).fill({ color: 0x0b2f45, alpha: 0.16 * (1 - i / bands) });
+        }
+      }
+    }
+    if (lesson.zone) {
+      const L = this.race.player?.boat.cfg.length ?? 40;
+      const r = 3 * L;
+      for (const m of this.race.course.marks) {
+        const n = 36, spin = time * 0.15;
+        for (let i = 0; i < n; i += 2) {
+          const a0 = spin + (i / n) * Math.PI * 2, a1 = spin + ((i + 1) / n) * Math.PI * 2;
+          g.moveTo(m.x + Math.cos(a0) * r, m.y + Math.sin(a0) * r).lineTo(m.x + Math.cos(a1) * r, m.y + Math.sin(a1) * r);
+        }
+        g.stroke({ width: 2.5, color: 0xffffff, alpha: 0.55 });
+        g.circle(m.x, m.y, r).fill({ color: 0xffffff, alpha: 0.05 });
+      }
+    }
   }
 
   /** Show a translucent replay of a previous run, driven by the race clock. */

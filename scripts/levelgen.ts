@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { rng } from '../src/core/math';
-import type { LandPiece, LevelData, MarkData, VenueFile, VenueId } from '../src/levels/types';
+import type { LandPiece, Lesson, LevelData, MarkData, VenueFile, VenueId } from '../src/levels/types';
 
 const R = (n: number) => Math.round(n);
 
@@ -135,7 +135,7 @@ function boundsFor(c: { start?: { a: P2; b: P2 }; finish?: { a: P2; b: P2 }; mar
 
 function lvl(venue: VenueId, n: number, d: Omit<LevelData, 'id' | 'venue' | 'seed' | 'par'> & { par?: number }): LevelData {
   // par: explicit (drills) or kept from the existing JSON (see writeAll); `npm run sim -- --write` recomputes.
-  return { id: `${venue}-${n}`, venue, seed: 1000 * (['lake', 'estuary', 'sea', 'cape'].indexOf(venue) + 1) + n * 17, par: d.par ?? NaN, ...d };
+  return { id: `${venue}-${n}`, venue, seed: 1000 * (['lake', 'estuary', 'sea', 'cape', 'school'].indexOf(venue) + 1) + n * 17, par: d.par ?? NaN, ...d };
 }
 
 // ----------------------------------------------------------------------------
@@ -547,7 +547,219 @@ const capeLand = (seed: number, extra: LandPiece[] = []): LandPiece[] => [
   }));
 }
 
-export const ALL: Record<VenueId, LevelData[]> = { lake, estuary, sea, cape };
+// ----------------------------------------------------------------------------
+// 5. RULES SCHOOL — a club pond with one racing rule or skill per lesson.
+//    Steady wind from the north (0°), no gusts or shifts, so the scripted
+//    meetings play out the same way every time. Lessons without a start line
+//    begin under way ("flying start").
+// ----------------------------------------------------------------------------
+const school: LevelData[] = [];
+const pond = (b: [number, number, number, number], seed: number) => frame(b, seed, 'nswe', 70);
+const steady = { from: 0, speed: 0.95, gusts: false as const };
+/** Unit vector of a compass heading (deg). */
+const dir = (h: number): P2 => [Math.sin((h * Math.PI) / 180), -Math.cos((h * Math.PI) / 180)];
+/** A finish line centred at c, `half` long each side, square to heading h. */
+const lineAcross = (c: P2, h: number, half: number) => {
+  const [dx, dy] = dir(h);
+  return { a: [R(c[0] - dy * half), R(c[1] + dx * half)] as P2, b: [R(c[0] + dy * half), R(c[1] - dx * half)] as P2 };
+};
+function lesson(n: number, d: Omit<LevelData, 'id' | 'venue' | 'seed' | 'par' | 'wind' | 'land'> & { lesson: Lesson; wind?: LevelData['wind']; par?: number }) {
+  // par ≈ 1.25 × a clean AI run of the lesson (scratch lessons sim); used by the time-goal lessons
+  const par = [31, 24, 17, 20, 18, 42, 32, 36][n - 1];
+  school.push(lvl('school', n, { wind: steady, land: pond(d.bounds, 500 + n * 7), laylines: false, par, ...d }));
+}
+
+// 1. Port & starboard (rule 10), upwind. You are on port; Gull on starboard is on a collision course.
+lesson(1, {
+  name: 'Port & Starboard',
+  blurb: 'Upwind on port tack, a starboard boat is coming. Keep clear!',
+  bounds: [-900, -1350, 2200, 1700],
+  finish: { a: [-300, -950], b: [950, -950] },
+  marks: [],
+  boat: { x: 0, y: 0, heading: 50 },
+  courseName: 'Beat to the finish',
+  lesson: {
+    rule: 'portStarboard',
+    rule_text: 'On opposite tacks, the boat on <b>port tack</b> (wind over her left side, boom on the right) must <b>keep clear</b> of the boat on <b>starboard tack</b>. (Rule 10)',
+    boats: [{ name: 'Gull', x: 690, y: 0, heading: -50, mode: 'hold' }],
+  },
+  tips: [
+    'You are on PORT tack: the wind comes over your left side. Gull, on STARBOARD tack, has right of way.',
+    'Either DUCK: bear away a little and pass behind her stern, then head up again. Or TACK early, well before you meet.',
+    'Cross the finish line upwind without touching Gull.',
+  ],
+});
+
+// 2. Penalty turns (rule 44.2): you start owing two turns.
+lesson(2, {
+  name: 'Penalty Turns',
+  blurb: 'You just hit a boat. Take your two-turns penalty, then finish.',
+  bounds: [-900, -1000, 2300, 1700],
+  finish: lineAcross([1000, 0], 90, 330),
+  marks: [],
+  boat: { x: 0, y: 0, heading: 90 },
+  courseName: 'Turns, then finish',
+  lesson: {
+    rule: 'penalty',
+    rule_text: 'Broke a rule? Sail <b>well clear</b> of other boats and promptly make <b>two turns</b> in the same direction — each turn includes one <b>tack</b> and one <b>gybe</b>. (Rule 44.2)',
+    owed: 2,
+    boats: [{ name: 'Gull', x: -60, y: -110, heading: -50, mode: 'hold' }],
+  },
+  tips: [
+    'You owe 2 penalty turns (see the card top left). Steer hard and keep turning the same way.',
+    'Each full circle takes you through the wind (a tack) and through downwind (a gybe). Keep some speed or you will stall in irons.',
+    'Then cross the finish line. Turns not taken cost 15 s each.',
+  ],
+});
+
+// 3. Windward keeps clear (rule 11) + a luffing leeward boat (rule 16).
+lesson(3, {
+  name: 'Windward Boat',
+  blurb: 'Side by side on a reach. Puffin is to leeward — and she luffs.',
+  bounds: [-1900, -850, 2400, 1400],
+  finish: { a: [-1550, -560], b: [-1550, 260] },
+  marks: [],
+  boat: { x: 28, y: -75, heading: 270 },
+  courseName: 'Reach to the finish',
+  lesson: {
+    rule: 'windward',
+    rule_text: 'On the same tack and overlapped, the <b>windward</b> boat (the one nearer the wind) must <b>keep clear</b> of the leeward boat. (Rule 11) The leeward boat may <b>luff</b> (head up), but slowly enough to give you room to respond. (Rule 16)',
+    boats: [{ name: 'Puffin', x: 0, y: 0, heading: 270, mode: 'hold', luff: [2.5, 4, 35] }],
+  },
+  tips: [
+    'Both of you are on starboard tack. You are WINDWARD of Puffin, so you keep clear.',
+    'When Puffin heads up toward you, head up too (and trim in) to keep your distance.',
+    'Reach the finish line without touching her.',
+  ],
+});
+
+// 4. Clear astern keeps clear (rule 12): overtaking a slower boat on a broad reach.
+{
+  const h = 200; // starboard broad reach
+  const [dx, dy] = dir(h);
+  lesson(4, {
+    name: 'Overtaking',
+    blurb: 'Tern is slower and right in front of you. Get past her cleanly.',
+    bounds: [-1100, -650, 1700, 2050],
+    finish: lineAcross([R(dx * 1150), R(dy * 1150)], h, 420),
+    marks: [],
+    boat: { x: R(-dx * 130), y: R(-dy * 130), heading: h },
+    courseName: 'Broad reach to the finish',
+    lesson: {
+      rule: 'astern',
+      rule_text: 'A boat <b>clear astern</b> must keep clear of the boat <b>clear ahead</b> on the same tack. (Rule 12) Once you overlap her you are the windward or the leeward boat, and rule 11 applies.',
+      beat: 'Tern',
+      boats: [{ name: 'Tern', x: 0, y: 0, heading: h, mode: 'hold', perf: 0.72 }],
+    },
+    tips: [
+      'You are clear astern of Tern, so you must not hit her from behind.',
+      'Steer to one side well before you catch her. Passing to WINDWARD you become the windward boat and must still keep clear. Passing to LEEWARD gives you right of way — but she must have room to react.',
+      'Finish ahead of Tern for the lesson star.',
+    ],
+  });
+}
+
+// 5. Running downwind: your tack is the side opposite your boom (rule 10 + definitions).
+lesson(5, {
+  name: 'Downwind Tacks',
+  blurb: 'Running downwind, which boat has right of way? Look at the booms.',
+  bounds: [-1000, -600, 2000, 2100],
+  finish: { a: [-650, 1150], b: [650, 1150] },
+  marks: [],
+  boat: { x: -130, y: 0, heading: 165 },
+  courseName: 'Run to the finish',
+  lesson: {
+    rule: 'downwind',
+    rule_text: 'Sailing downwind, your tack is the side <b>opposite your boom</b>. Boom on your <b>right</b> (starboard) side = <b>port tack</b>: keep clear of boats with their boom on the left. (Rule 10 and the definitions)',
+    boats: [{ name: 'Skua', x: 130, y: 0, heading: 195, mode: 'hold' }],
+  },
+  tips: [
+    'Your boom is out on the RIGHT, so you are on PORT tack. Skua has her boom on the LEFT: she is on starboard and has right of way.',
+    'Keep clear: slow down or steer behind her, or gybe early so you are both on starboard (then the windward boat keeps clear).',
+    'Cross the finish line downwind without touching Skua.',
+  ],
+});
+
+// 6. Dirty air: wind shadow behind and to leeward of another boat. Tactic, not a rule.
+lesson(6, {
+  name: 'Dirty Air',
+  blurb: 'Stuck behind Gull, you are sailing in her wind shadow. Get clear air.',
+  bounds: [-1700, -1450, 2700, 1800],
+  finish: { a: [-1600, -1100], b: [700, -1100] },
+  marks: [],
+  boat: { x: 40, y: 130, heading: -50 },
+  courseName: 'Beat to the finish',
+  lesson: {
+    rule: 'dirtyAir',
+    rule_text: 'A sail bends and slows the wind behind it. Downwind of another boat — up to about <b>seven boat lengths</b> back along her wind — you sail in her <b>wind shadow</b> ("dirty air") and go slower. <b>Tack away</b> (or bear off) into clear air.',
+    shadows: true,
+    dirtyMax: 5,
+    boats: [{ name: 'Gull', x: 0, y: 0, heading: -50, mode: 'hold', perf: 0.97 }],
+  },
+  tips: [
+    'The dark wedge behind Gull is her wind shadow. Inside it your wind (and speed) drops: watch the wind dial say DIRTY AIR.',
+    'Tack onto port to sail out of it. After the tack you are on port tack, so keep clear of starboard boats.',
+    'Spend less than 5 seconds in dirty air for the lesson star, then beat to the finish.',
+  ],
+});
+
+// 7. Mark-room (rule 18): you are the outside boat at the mark.
+{
+  const h = 135; // port broad reach toward the mark
+  const [dx, dy] = dir(h);
+  const lx = dy, ly = -dx; // left of heading (toward the mark side)
+  const petrel: P2 = [R(lx * 70), R(ly * 70)];
+  const mark: P2 = [R(petrel[0] + dx * 650 + lx * 48), R(petrel[1] + dy * 650 + ly * 48)];
+  lesson(7, {
+    name: 'Mark Room',
+    blurb: 'Two boats, one mark. Petrel is on the inside: give her room.',
+    bounds: [-700, -900, 2000, 1900],
+    marks: [mk(mark, 'port', '1')],
+    finish: { a: [mark[0] - 500, mark[1] - 650], b: [mark[0] + 380, mark[1] - 650] },
+    boat: { x: 0, y: 0, heading: h },
+    courseName: 'Round 1, then beat to the finish',
+    lesson: {
+      rule: 'markRoom',
+      zone: true,
+      rule_text: 'When boats are <b>overlapped</b> as the first of them reaches the <b>zone</b> (three boat lengths around the mark), the <b>outside</b> boat must give the <b>inside</b> boat room to sail round the mark. (Rule 18)',
+      boats: [{ name: 'Petrel', x: petrel[0], y: petrel[1], heading: h, mode: 'course', skill: 1 }],
+    },
+    tips: [
+      'Round mark 1 keeping it on your LEFT (port), then beat up to the finish line.',
+      'Petrel is overlapped on the INSIDE (between you and the mark). The dashed circle is the zone: inside it you must give her room to round.',
+      'Ease off and let her round first, then turn in close behind her ("wide in, tight out").',
+    ],
+  });
+}
+
+// 8. The start: OCS (rule 29.1) and timing.
+{
+  const F = windFrame(0, 0, 0);
+  lesson(8, {
+    name: 'Perfect Start',
+    blurb: 'Cross the line at full speed, just after the gun — not before.',
+    bounds: [-900, -1150, 1800, 1550],
+    start: { a: F(260, 0), b: F(-260, 0) },
+    marks: [mk(F(0, 620), 'port', '1')],
+    boat: { x: 0, y: 150, heading: 310 },
+    courseName: 'Start – 1 – Finish',
+    rivals: 2,
+    rivalSkill: [0.55, 0.7],
+    lesson: {
+      rule: 'start',
+      rule_text: 'At the starting signal your whole boat must be <b>behind the start line</b>. If you are over early (OCS) you must sail back to the pre-start side and start again. (Rule 29.1) The best start: on the line, at full speed, right at GO.',
+      startWithin: 2,
+      boats: [],
+    },
+    tips: [
+      'You have 15 seconds. Hang back a few boat lengths, sails eased, then trim in and go so you reach the line right at GO.',
+      'Cross the line within 2 seconds of GO for the lesson star. Over early? Go back behind the line.',
+      'Then round mark 1 and finish back through the start line. Do not touch the rivals!',
+    ],
+  });
+}
+
+export const ALL: Record<VenueId, LevelData[]> = { lake, estuary, sea, cape, school };
 
 export function writeAll(dir = new URL('../src/levels/data/', import.meta.url)) {
   for (const [venue, levels] of Object.entries(ALL)) {

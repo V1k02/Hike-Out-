@@ -4,6 +4,9 @@ import { formatTime } from '../core/math';
 import type { LevelData, VenueId } from '../levels/types';
 import { VENUES } from '../levels/venues';
 import { courseBoard } from './courseMap';
+import { lessonDemo } from './lessonDemo';
+import { FOUL_TEXT, type FoulReason } from '../game/rules';
+import { LEVELS } from '../levels';
 import { h, ICONS, STAR_SVG } from './dom';
 import { save } from '../core/save';
 
@@ -32,8 +35,12 @@ export function introOverlay(level: LevelData, boat: BoatId, isTouch: boolean, o
   }
   const list = h('ul', {}, ...tips.map((t) => h('li', {}, h('span', { html: fmtKeys(t) }))));
   const o = level.objective;
+  const ls = level.lesson;
   const goal = level.goalPlace && level.goalPlace > 1 ? `Top ${level.goalPlace} of ${(level.rivals ?? 0) + 1}` : `Beat ${level.rivals} rival${level.rivals === 1 ? '' : 's'}`;
-  const meta = h('div', { class: 'meta' },
+  const meta = ls ? h('div', { class: 'meta' },
+    h('span', { class: 'chip' }, `⛵ ${BOATS[boat].name}`),
+    h('span', { class: 'chip goal' }, `🎯 ${lessonGoalText(level)}`),
+  ) : h('div', { class: 'meta' },
     h('span', { class: 'chip' }, `⛵ ${BOATS[boat].name}`),
     o ? h('span', { class: 'chip goal' }, `🎯 ${o.count} ${o.kind}`) : null,
     h('span', { class: 'chip' }, level.rivals ? `🏁 ${goal}` : `⏱ Par ${formatTime(level.par)}`),
@@ -43,17 +50,47 @@ export function introOverlay(level: LevelData, boat: BoatId, isTouch: boolean, o
   const panel = h('div', { class: 'panel intro' },
     h('div', { class: 'cols' },
       h('div', { class: 'col' },
-        h('div', { class: 'venue' }, `${v.name} · ${idx}/5`),
+        h('div', { class: 'venue' }, `${v.name} · ${idx}/${LEVELS[level.venue].length}`),
         h('h2', {}, level.name),
         h('div', { class: 'sub' }, level.blurb ?? ''),
+        ls ? h('div', { class: 'rulebox', html: ls.rule_text }) : null,
         tips.length ? list : null,
         meta,
       ),
-      courseBoard(level),
+      ls ? lessonDemo(ls.rule) : courseBoard(level),
     ),
     h('div', { class: 'row' }, go),
   );
-  return h('div', { class: 'overlay clear' }, panel);
+  return h('div', { class: `overlay clear ${ls ? 'lesson' : ''}` }, panel);
+}
+
+/** The second-star goal of a Rules School lesson, as shown before the start. */
+export function lessonGoalText(level: LevelData): string {
+  const ls = level.lesson!;
+  switch (ls.rule) {
+    case 'penalty': return 'Both turns, then finish';
+    case 'dirtyAir': return `Under ${ls.dirtyMax ?? 5} s in dirty air`;
+    case 'start': return `Start within ${ls.startWithin ?? 2} s of GO`;
+    default: return ls.beat ? `Finish ahead of ${ls.beat}` : `Finish under ${formatTime(level.par).replace(/\.\d$/, '')}`;
+  }
+}
+
+/** A foul in a Rules School lesson ends the run: explain the rule and replay the demo. */
+export function lessonFailOverlay(o: { level: LevelData; reason: FoulReason; victim: string; onRetry: () => void; onMap: () => void }) {
+  const ls = o.level.lesson!;
+  const panel = h('div', { class: 'panel lessonfail' },
+    h('div', { class: 'cols' },
+      h('div', { class: 'col' },
+        h('div', { class: 'venue' }, o.level.name),
+        h('h2', {}, `Foul with ${o.victim}!`),
+        h('div', { class: 'sub', html: ls.rule === 'downwind' ? FOUL_TEXT[o.reason] : FOUL_TEXT[o.reason].replace(/ \(Running downwind[^)]*\.\)/, '') }),
+        h('div', { class: 'rulebox', html: ls.rule_text }),
+      ),
+      lessonDemo(ls.rule),
+    ),
+    h('div', { class: 'row' }, btn('Chart', ICONS.map, 'secondary small', o.onMap), btn('Try again', ICONS.retry, '', o.onRetry)),
+  );
+  return h('div', { class: 'overlay' }, panel);
 }
 
 /** Settings: sound, ghost, minimap, graphics. Changes save immediately. */
@@ -133,7 +170,7 @@ export function resultsOverlay(r: ResultInfo): HTMLDivElement {
   const unlocks: HTMLElement[] = [];
   for (const b of r.newBoats) unlocks.push(h('div', { class: 'unlock' }, `🎉 New boat unlocked: ${BOATS[b].name}!`));
   for (const v of r.newVenues) unlocks.push(h('div', { class: 'unlock' }, `🗺️ New venue unlocked: ${VENUES[v].name}!`));
-  const title = r.fleet > 1 ? (r.place === 1 ? 'Victory!' : `${r.place}${r.place === 2 ? 'nd' : r.place === 3 ? 'rd' : 'th'} place`) : 'Finished!';
+  const title = r.level.lesson ? 'Lesson complete!' : r.fleet > 1 ? (r.place === 1 ? 'Victory!' : `${r.place}${r.place === 2 ? 'nd' : r.place === 3 ? 'rd' : 'th'} place`) : 'Finished!';
   const next = btn('Next', ICONS.next, '', r.onNext);
   if (!r.hasNext) next.style.display = 'none';
   const panel = h('div', { class: 'panel results' },

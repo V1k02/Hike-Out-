@@ -110,6 +110,25 @@ export const VENUES: Record<VenueId, Venue> = {
       ui: { bg: '#e9eef0', ink: '#22313d', accent: '#ffb02e' },
     },
   },
+  school: {
+    id: 'school',
+    name: 'Rules School',
+    subtitle: 'Club pond',
+    mechanic: 'Right of way and racing skills, one rule at a time',
+    rain: 0,
+    lightning: false,
+    chart: { x: 0.13, y: 0.78 },
+    palette: {
+      deep: 0x1f86a6, mid: 0x3cb3c6, shallow: 0xa6ead6, foam: 0xffffff, glint: 0xfffbe6, gust: 0x0f5b80, glintAmt: 1.05,
+      land: 0xaedb8f, landEdge: 0x8cc47b, beach: 0xf8ecc6, tree: 0x62b070, treeDark: 0x438f5a,
+      rock: 0xc9c3b2, rockDark: 0xa19b8d, marsh: 0xa3d27f,
+      shadow: 0x0b3a55, shadowAlpha: 0.24, sun: [-0.25, 0.28],
+      grade: 0xfff5e0, gradeAlpha: 0.2, glow: 0xfff0c0, glowAlpha: 0.3, glowPos: [0.12, 0.04],
+      vignette: 0.14, vignetteColor: 0x0a3045, clouds: 0.1, fog: 0, fogColor: 0xffffff,
+      mark: 0xffb02e, markStripe: 0x12455c,
+      ui: { bg: '#e8f7f4', ink: '#12455c', accent: '#ffb02e' },
+    },
+  },
   cape: {
     id: 'cape',
     name: 'Stormy Cape',
@@ -132,3 +151,5 @@ export const VENUES: Record<VenueId, Venue> = {
 };
 
 export const VENUE_ORDER: VenueId[] = ['lake', 'estuary', 'sea', 'cape'];
+/** Every venue, the side school included. */
+export const ALL_VENUES: VenueId[] = [...VENUE_ORDER, 'school'];

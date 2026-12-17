@@ -6,6 +6,7 @@ import { Environment } from '../physics/environment';
 import { AIController } from './ai';
 import { CourseTracker, buildCourse, type Course, type CourseEvent } from './course';
 import { giveWay, type FoulReason } from './rules';
+import { HoldPilot } from './scripted';
 
 export interface Entrant {
   id: number;
@@ -43,6 +44,30 @@ export type RaceEvent =
   | { kind: 'unserved'; who: Entrant; seconds: number };
 
 export type RacePhase = 'countdown' | 'racing' | 'done';
+
+/** Wind shadow of a boat: origin, unit axis (downwind along her apparent wind), hull length. */
+export interface ShadowCone { x: number; y: number; ax: number; ay: number; L: number }
+
+/** Reach of a wind shadow in hull lengths. */
+export const SHADOW_LENGTHS = 7;
+/** Half width of the shadow at distance a behind the boat. */
+export const shadowHalf = (L: number, a: number) => 0.7 * L + 0.35 * a;
+
+/**
+ * Wind-speed loss (0..0.45) at (x, y) inside a shadow: strongest just behind the sail,
+ * fading out ~7 lengths back and toward the edges.
+ */
+export function shadowAt(c: ShadowCone, x: number, y: number) {
+  const dx = x - c.x, dy = y - c.y;
+  const a = dx * c.ax + dy * c.ay;
+  const reach = SHADOW_LENGTHS * c.L;
+  if (a < 0.3 * c.L || a > reach) return 0;
+  const lat = Math.abs(-dx * c.ay + dy * c.ax);
+  const half = shadowHalf(c.L, a);
+  if (lat > half) return 0;
+  const k = (1 - a / reach) * Math.sqrt(1 - (lat / half) ** 2);
+  return 0.45 * Math.min(1, k * 1.3);
+}
 
 const RIVAL_NAMES = ['Gull', 'Puffin', 'Tern', 'Petrel', 'Skua'];
 const RIVAL_COLORS = [0xff8a5c, 0x7ec8e3, 0xf6c85f, 0xb39ddb, 0x9fd8a4];
@@ -85,7 +110,7 @@ export class Race {
     if ((first.x - L.cx) * nx + (first.y - L.cy) * ny < 0) { nx = -nx; ny = -ny; }
     // Everyone starts well behind the line so the start sequence has room.
     const pb = { ...level.boat };
-    if (!this.course.drill) {
+    if (!this.course.drill && !this.course.flying) {
       const behind = -((pb.x - L.cx) * nx + (pb.y - L.cy) * ny);
       if (behind < RACE.startBack) {
         const p = this.clearSpot(pb.x, pb.y, -nx, -ny, RACE.startBack - behind);
@@ -115,24 +140,43 @@ export class Race {
         e.boat.perf = Math.min(1, 0.6 + 0.5 * skill);
       }
     }
+    // Rules School: boats placed by the lesson.
+    const lessonSpeed = new Map<Entrant, number>();
+    level.lesson?.boats.forEach((lb, i) => {
+      const type = playerBoat ?? 'optimist';
+      const course = lb.mode === 'course';
+      const e = this.addEntrant(lb.name, type, lb.x, lb.y, lb.heading * DEG, course ? lb.skill ?? 0.9 : null, false, lb.color ?? RIVAL_COLORS[i % 5]);
+      if (!course) e.ai = new HoldPilot(e.boat, e.tracker, lb, level.seed + i);
+      e.boat.perf = lb.perf ?? 1;
+      lessonSpeed.set(e, lb.speed ?? 0.7);
+    });
     for (const e of this.entrants) e.boat.place(e.boat.x, e.boat.y, e.boat.heading, this.env);
+    for (const [e, k] of lessonSpeed) {
+      e.boat.speed = e.boat.cfg.maxSpeed * k;
+      e.boat.sheet = optimalSheet(e.boat.atwa / DEG);
+    }
+    if (level.lesson?.owed && this.player) this.player.owed = level.lesson.owed;
     for (const e of this.entrants) {
       e.lastHeading = e.boat.heading;
       if (e.ai) {
         e.ai.others = this.entrants.map((o) => o.boat).filter((b) => b !== e.boat);
+        e.ai.sharedMark = (ob) => {
+          const o = this.entrants.find((x) => x.boat === ob);
+          return o ? this.commonMark(e, o) : null;
+        };
         // aim for the bit of line in front of you, so boats don't cross each other
-        if (!this.course.drill) e.ai.lane = Math.min(0.92, Math.max(0.08, ((e.boat.x - L.ax) * ux + (e.boat.y - L.ay) * uy) / len));
+        if (!this.course.drill && !this.course.flying) e.ai.lane = Math.min(0.92, Math.max(0.08, ((e.boat.x - L.ax) * ux + (e.boat.y - L.ay) * uy) / len));
       }
     }
-    if (this.course.drill && this.player) {
+    if ((this.course.drill || this.course.flying) && this.player) {
       // Drills start under way with the sail trimmed, so the first manoeuvre can work.
       const b = this.player.boat;
       b.sheet = optimalSheet(b.atwa / DEG);
-      b.speed = b.cfg.maxSpeed * 0.4;
+      b.speed = b.cfg.maxSpeed * (this.course.flying ? 0.7 : 0.4);
     }
     const f = this.focus();
     this.env.wind.prewarm(f.x, f.y);
-    if (opts.countdown === false || this.course.drill) { this.phase = 'racing'; this.countdown = 0; }
+    if (opts.countdown === false || this.course.drill || this.course.flying) { this.phase = 'racing'; this.countdown = 0; }
   }
 
   /** Move from (x,y) by dist along (dx,dy), backing off if that lands on land. */
@@ -201,6 +245,7 @@ export class Race {
       this.time += dt;
     }
 
+    this.windShadows();
     for (const e of this.entrants) {
       const b = e.boat;
       if (e.ai) { e.ai.countdown = this.phase === 'countdown' ? this.countdown : 0; e.ai.owed = e.owed; }
@@ -245,6 +290,47 @@ export class Race {
     this.updatePlaces();
     if (this.phase === 'racing' && this.player?.tracker.finished) this.phase = 'done';
     if (this.phase === 'racing' && !this.player && this.entrants.every((e) => e.tracker.finished)) this.phase = 'done';
+  }
+
+  /**
+   * Dirty air: each sailing boat leaves a wind shadow downwind along her apparent wind,
+   * strongest just behind her (almost half the wind) and fading out ~7 lengths back.
+   */
+  private windShadows() {
+    for (const e of this.entrants) e.boat.shadow = 0;
+    if (this.entrants.length < 2) return;
+    for (const o of this.entrants) {
+      const c = this.shadowCone(o);
+      if (!c) continue;
+      for (const e of this.entrants) {
+        if (e === o) continue;
+        e.boat.shadow = Math.max(e.boat.shadow, shadowAt(c, e.boat.x, e.boat.y));
+      }
+    }
+  }
+
+  /** The wind-shadow cone of a boat (null when she casts none). */
+  shadowCone(o: Entrant): ShadowCone | null {
+    const ob = o.boat;
+    if (ob.capsized || (o.tracker.finished && !o.isPlayer && ob.speed < 10)) return null;
+    const w = this.env.wind.sample(ob.x, ob.y);
+    // apparent wind = true wind velocity minus boat velocity (wind speed 1 ≈ 12 kn ≈ 312 units/s)
+    const ws = w.speed * 312;
+    let ax = -Math.sin(w.from) * ws - ob.vx, ay = Math.cos(w.from) * ws - ob.vy;
+    const al = Math.hypot(ax, ay) || 1;
+    ax /= al; ay /= al;
+    return { x: ob.x, y: ob.y, ax, ay, L: ob.cfg.length };
+  }
+
+  /** Mark two boats are both about to round (for mark-room), if any. */
+  private commonMark(e: Entrant, o: Entrant) {
+    const a = e.tracker, b = o.tracker;
+    if (!a.started || !b.started || a.finished || b.finished || a.next !== b.next || a.next >= this.course.marks.length) return null;
+    const m = this.course.marks[a.next];
+    if (!m.gate) return { x: m.x, y: m.y };
+    // gate: whichever buoy they're nearer to
+    const mx = (e.boat.x + o.boat.x) / 2, my = (e.boat.y + o.boat.y) / 2;
+    return Math.hypot(mx - m.x, my - m.y) < Math.hypot(mx - m.gate.x, my - m.gate.y) ? { x: m.x, y: m.y } : m.gate;
   }
 
   /** Count full turns while penalty turns are owed. */
@@ -344,7 +430,7 @@ export class Race {
           b.speed *= 0.85; o.boat.speed *= 0.85;
           b.events.push({ type: 'hitBoat' });
           // Right of way: the boat that had to keep clear takes penalty turns.
-          let gw = giveWay(b, o.boat, this.env.wind.sample(b.x, b.y).from);
+          let gw = giveWay(b, o.boat, this.env.wind.sample(b.x, b.y).from, this.commonMark(e, o));
           // Tacked right in front of the other boat? Then the fault is yours (rules 13 & 15).
           if (gw) {
             const row = gw.boat === b ? o : e;

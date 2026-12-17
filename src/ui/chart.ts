@@ -3,24 +3,34 @@ import { audio } from '../core/audio';
 import { formatTime, rng, smoothPoly } from '../core/math';
 import { save } from '../core/save';
 import { LEVELS } from '../levels';
-import type { LevelData, VenueId } from '../levels/types';
-import { VENUES, VENUE_ORDER } from '../levels/venues';
+import type { LessonRule, LevelData } from '../levels/types';
+import { ALL_VENUES, VENUES, VENUE_ORDER } from '../levels/venues';
 import { h, ICONS, iconButton, STAR_SVG } from './dom';
+import { lessonGoalText } from './screens';
 
 const W = 1000, H = 620;
 
-const NODES: Record<VenueId, [number, number][]> = {
+const NODES: Record<string, [number, number][]> = {
   lake: [[128, 190], [168, 150], [222, 140], [268, 168], [262, 222]],
   estuary: [[340, 252], [384, 286], [428, 316], [476, 346], [528, 368]],
   sea: [[650, 150], [700, 112], [752, 146], [806, 112], [858, 152]],
   cape: [[690, 405], [740, 432], [796, 448], [850, 432], [898, 402]],
 };
-const LABELS: Record<VenueId, [number, number]> = {
+const LABELS: Record<string, [number, number]> = {
   lake: [200, 82], estuary: [430, 400], sea: [754, 62], cape: [800, 376],
 };
 /** Label positions in portrait VIEW coordinates (chart rotated 90°). */
-const LABELS_PORTRAIT: Record<VenueId, [number, number]> = {
+const LABELS_PORTRAIT: Record<string, [number, number]> = {
   lake: [240, 96], estuary: [128, 470], sea: [470, 600], cape: [340, 790],
+};
+
+/** The Rules School pond, bottom-left of the chart (chart coords). */
+const POND = { x: 150, y: 522, rx: 92, ry: 50 };
+const SCHOOL_LABEL: [number, number] = [150, 436];
+const SCHOOL_LABEL_PORTRAIT: [number, number] = [110, 296];
+const RULE_TAG: Record<LessonRule, string> = {
+  portStarboard: 'Rule 10', penalty: 'Rule 44', windward: 'Rule 11', astern: 'Rule 12',
+  downwind: 'Rule 10', dirtyAir: 'Tactics', markRoom: 'Rule 18', start: 'Starting',
 };
 
 const MAINLAND = [-40, -40, 600, -40, 586, 50, 622, 118, 592, 190, 616, 262, 582, 330, 604, 392, 646, 432, 704, 458, 764, 486, 830, 478, 902, 462, 942, 488, 888, 530, 808, 560, 760, 604, 700, 660, -40, 660];
@@ -129,13 +139,16 @@ export class Chart {
     <path d="M290 205 C330 240, 360 270, 420 312 S 540 370, 640 412" stroke="#cfe6ec" stroke-width="26" fill="none" stroke-linecap="round"/>
     <path d="M300 214 C330 240, 360 270, 420 312 S 540 370, 640 412" stroke="#9cc3cf" stroke-width="1.2" fill="none" stroke-dasharray="2 5"/>
     <g stroke="#7a6a48" stroke-width="1.4" fill="#8aa16b" opacity="0.75">
-      ${[[70, 60], [90, 300], [330, 120], [430, 180], [160, 380], [300, 470], [480, 520], [520, 110], [380, 460], [70, 470]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5"/><circle cx="${x + 9}" cy="${y + 4}" r="4"/>`).join('')}
+      ${[[70, 60], [90, 300], [330, 120], [430, 180], [160, 380], [300, 470], [480, 520], [520, 110], [380, 460], [40, 420]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5"/><circle cx="${x + 9}" cy="${y + 4}" r="4"/>`).join('')}
     </g>
-    <g stroke="#b49a63" stroke-width="1.2" fill="none" opacity="0.6">${[[110, 520], [240, 300], [400, 560]].map(([x, y]) => `<path d="M${x} ${y} l10 -14 l10 14 M${x + 14} ${y} l8 -10 l8 10"/>`).join('')}</g>
+    <g stroke="#b49a63" stroke-width="1.2" fill="none" opacity="0.6">${[[290, 560], [240, 300], [400, 560]].map(([x, y]) => `<path d="M${x} ${y} l10 -14 l10 14 M${x + 14} ${y} l8 -10 l8 10"/>`).join('')}</g>
     <g transform="translate(905,440)"><rect x="-4" y="-22" width="8" height="22" fill="#fff" stroke="#7a6a48" stroke-width="1.5"/><rect x="-4" y="-16" width="8" height="5" fill="#ff6b3d"/><circle cy="-25" r="5" fill="#ffd23f" opacity="0.9"/></g>
   </g></g>
   <g stroke="#b8cdd4" stroke-width="0.6" opacity="0.6">${this.portrait ? '' : grid}</g>
   ${soundings}
+  <g class="school" role="button" aria-label="Rules School">
+    <g clip-path="url(#frame)"><g transform="${artT}">${this.pondArt()}</g></g>
+  </g>
   <path d="${routeD}" fill="none" stroke="#ff7a45" stroke-width="2.4" stroke-dasharray="1 7" stroke-linecap="round" opacity="0.8"/>
   <g transform="translate(${cx},${cy})" opacity="0.85">
     <circle r="44" fill="none" stroke="#8a7650" stroke-width="1.2"/><circle r="36" fill="none" stroke="#8a7650" stroke-width="0.8" stroke-dasharray="1 3"/>
@@ -175,7 +188,23 @@ export class Chart {
         </g>`;
       });
     }
+    // Rules School label on the pond
+    {
+      const [lx, ly] = this.portrait ? SCHOOL_LABEL_PORTRAIT : this.P(...SCHOOL_LABEL);
+      const st = save.venueStars('school');
+      const max = LEVELS.school.length * 3;
+      const fresh = !LEVELS.school.some((l) => save.data.levels[l.id]);
+      markup += `<g class="school-lbl">
+        <g filter="url(#soft)"><rect x="${lx - 84}" y="${ly - 22}" width="168" height="44" rx="14" fill="#fffaf0" opacity="0.94"/></g>
+        ${fresh ? `<rect x="${lx - 84}" y="${ly - 22}" width="168" height="44" rx="14" fill="none" stroke="#ff7a45" stroke-width="2.5"><animate attributeName="opacity" values="1;0.2;1" dur="1.6s" repeatCount="indefinite"/></rect>` : ''}
+        <text x="${lx}" y="${ly - 2}" class="lbl">📘 ${VENUES.school.name}</text>
+        <text x="${lx}" y="${ly + 14}" class="lbl2">${fresh ? 'Learn the rules · tap' : `${LEVELS.school.length} lessons · ★ ${st}/${max}`}</text>
+      </g>`;
+    }
     nodes.innerHTML = markup;
+    for (const sel of ['.school', '.school-lbl']) {
+      this.svg.querySelector(sel)?.addEventListener('click', () => { audio.click(); this.openSchool(); });
+    }
     nodes.querySelectorAll('.node').forEach((n) => {
       n.addEventListener('click', () => {
         const id = (n as SVGGElement).dataset.id!;
@@ -186,7 +215,7 @@ export class Chart {
     });
 
     // top bar
-    const total = h('div', { class: 'card total', html: `${STAR_SVG(true, 24)}<span>${save.totalStars} / 60</span>` });
+    const total = h('div', { class: 'card total', html: `${STAR_SVG(true, 24)}<span>${save.totalStars} / ${save.maxStars}</span>` });
     const right = h('div', { class: 'tb-right' }, total);
     if (this.onSettings) right.append(iconButton(ICONS.gear, () => { audio.click(); this.onSettings?.(); }, 'Settings'));
     const top = h('div', { class: 'topbar' }, iconButton(ICONS.back, () => { audio.click(); this.onBack(); }, 'Back'), right);
@@ -198,7 +227,8 @@ export class Chart {
     this.renderBoats();
     this.el.append(this.boatsEl);
 
-    if (this.focus) {
+    if (this.focus?.startsWith('school-')) this.openSchool(this.focus);
+    else if (this.focus) {
       const n = this.svg.querySelector(`.node[data-id="${this.focus}"] .disc`);
       n?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 600, iterations: 2 });
     }
@@ -234,7 +264,7 @@ export class Chart {
 
   private openCard(id: string) {
     this.card?.remove();
-    const v = VENUE_ORDER.find((vv) => LEVELS[vv].some((l) => l.id === id))!;
+    const v = ALL_VENUES.find((vv) => LEVELS[vv].some((l) => l.id === id))!;
     const level = LEVELS[v].find((l) => l.id === id) as LevelData;
     const rec = save.data.levels[id];
     const idx = LEVELS[v].indexOf(level) + 1;
@@ -251,6 +281,13 @@ export class Chart {
     if (level.current?.length) feats.push('〰 Current');
     if (level.waves) feats.push('🌊 Swell');
     if (level.rivals) feats.push(`⛵ ${level.rivals} rivals`);
+    const ls = level.lesson;
+    if (ls) {
+      feats.length = 0;
+      feats.push(`📘 ${RULE_TAG[ls.rule]}`, `🎯 ${lessonGoalText(level)}`);
+    }
+    const back = ls ? h('button', { class: 'btn secondary small interactive' }, '‹ Lessons') : null;
+    back?.addEventListener('click', () => { audio.click(); this.openSchool(id); });
     const panel = h('div', { class: 'panel levelcard' },
       close,
       h('div', { class: 'lbl2', style: 'font-weight:800;color:#ff7a45;letter-spacing:1.4px;font-size:12px;text-transform:uppercase' }, `${VENUES[v].name} · ${idx}`),
@@ -258,16 +295,62 @@ export class Chart {
       h('p', {}, level.blurb ?? ''),
       h('div', { class: 'stats' },
         h('span', { class: 'chip', html: stars }),
-        h('span', { class: 'chip' }, level.rivals ? (level.goalPlace && level.goalPlace > 1 ? `🏁 Top ${level.goalPlace} for ★` : '🏁 Win for ★') : `⏱ Par ${formatTime(level.par)}`),
+        ls ? null : h('span', { class: 'chip' }, level.rivals ? (level.goalPlace && level.goalPlace > 1 ? `🏁 Top ${level.goalPlace} for ★` : '🏁 Win for ★') : `⏱ Par ${formatTime(level.par)}`),
         rec ? h('span', { class: 'chip' }, `Best ${formatTime(rec.best)}`) : null,
         ...feats.map((f) => h('span', { class: 'chip' }, f)),
       ),
-      play,
+      back ? h('div', { class: 'btnrow' }, back, play) : play,
     );
     const ov = h('div', { class: 'overlay' }, panel);
     ov.addEventListener('click', (e) => { if (e.target === ov) this.closeCard(); });
     this.card = ov;
     this.el.append(ov);
+  }
+
+  /** The pond's art, in chart coordinates (drawn under the venue's rotate-for-portrait transform). */
+  private pondArt() {
+    const { x, y, rx, ry } = POND;
+    const buoys: [number, number][] = [[x - 40, y - 18], [x + 34, y - 26], [x + 10, y + 26]];
+    return `
+      <ellipse cx="${x + 6}" cy="${y + 4}" rx="${rx + 6}" ry="${ry + 4}" fill="#e6d5a6" opacity="0.7"/>
+      <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#cfe6ec" stroke="#b49a63" stroke-width="2"/>
+      <ellipse cx="${x}" cy="${y}" rx="${rx - 22}" ry="${ry - 14}" fill="none" stroke="#9cc3cf" stroke-width="1.2" stroke-dasharray="2 5"/>
+      <path d="M${x - 30} ${y + 12} l40 -10 l30 14" stroke="#ff7a45" stroke-width="1.4" fill="none" stroke-dasharray="3 4" opacity="0.8"/>
+      ${buoys.map(([bx, by]) => `<circle cx="${bx}" cy="${by}" r="4" fill="#ffd23f" stroke="#8a7650" stroke-width="1.2"/>`).join('')}
+      <g transform="translate(${x + 54},${y + 6}) rotate(-35)"><path d="M0 -8 Q4 -2 3 7 L-3 7 Q-4 -2 0 -8Z" fill="#fff" stroke="#5c7a86" stroke-width="1"/><path d="M0 -4 L-7 4 L0 4Z" fill="#ff7a45"/></g>
+      <g transform="translate(${x - 52},${y + 8}) rotate(25)"><path d="M0 -8 Q4 -2 3 7 L-3 7 Q-4 -2 0 -8Z" fill="#fff" stroke="#5c7a86" stroke-width="1"/><path d="M0 -4 L7 4 L0 4Z" fill="#38a9c8"/></g>
+      <rect x="${x - 98}" y="${y + 30}" width="30" height="5" fill="#a07f4a" transform="rotate(-20 ${x - 83} ${y + 32})"/>
+      <g transform="translate(${x - 108},${y + 46})"><rect x="-13" y="-12" width="26" height="16" rx="2" fill="#fffaf0" stroke="#7a6a48" stroke-width="1.4"/><path d="M-16 -12 L0 -22 L16 -12Z" fill="#ff7a45" stroke="#7a6a48" stroke-width="1.4"/><line x1="20" y1="4" x2="20" y2="-26" stroke="#7a6a48" stroke-width="1.4"/><path d="M20 -26 L32 -22 L20 -18Z" fill="#38a9c8"/></g>`;
+  }
+
+  /** Rules School lesson list. */
+  private openSchool(focus?: string) {
+    this.card?.remove();
+    const rows = LEVELS.school.map((l, i) => {
+      const rec = save.data.levels[l.id];
+      const stars = [0, 1, 2].map((k) => STAR_SVG(!!rec && rec.stars > k, 16)).join('');
+      const row = h('button', { class: `lesson-row interactive ${l.id === focus ? 'focus' : ''} ${rec ? 'done' : ''}` },
+        h('span', { class: 'n' }, String(i + 1)),
+        h('span', { class: 'nm' }, h('b', {}, l.name), h('small', {}, `${RULE_TAG[l.lesson!.rule]} · ${l.blurb ?? ''}`)),
+        h('span', { class: 'st', html: stars }),
+      );
+      row.addEventListener('click', () => { audio.click(); this.openCard(l.id); });
+      return row;
+    });
+    const close = iconButton(ICONS.close, () => this.closeCard(), 'Close');
+    close.classList.add('close');
+    const panel = h('div', { class: 'panel levelcard schoolcard' },
+      close,
+      h('div', { class: 'lbl2', style: 'font-weight:800;color:#ff7a45;letter-spacing:1.4px;font-size:12px;text-transform:uppercase' }, `${VENUES.school.subtitle} · ★ ${save.venueStars('school')}/${LEVELS.school.length * 3}`),
+      h('h3', {}, VENUES.school.name),
+      h('p', {}, 'Short lessons on the racing rules and racing skills. Each one shows the situation first, then you sail it. A foul ends the lesson. Play them in any order.'),
+      h('div', { class: 'lessons' }, ...rows),
+    );
+    const ov = h('div', { class: 'overlay' }, panel);
+    ov.addEventListener('click', (e) => { if (e.target === ov) this.closeCard(); });
+    this.card = ov;
+    this.el.append(ov);
+    panel.querySelector('.focus')?.scrollIntoView({ block: 'nearest' });
   }
 
   closeCard() {
